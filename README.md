@@ -178,7 +178,7 @@ f1/
 ## 9. Data Sources & Attribution
 
 - **Primary API — FastF1:** [docs.fastf1.dev](https://docs.fastf1.dev/) (MIT License). Note: Formula 1's static timing CDN returns `HTTP 401` unless `F1_USERNAME` / `F1_PASSWORD` are supplied and cached locally.
-- **Resilient Historical Fallback — OpenF1:** [openf1.org](https://openf1.org/). When FastF1 timing/telemetry feeds are unavailable without authentication, `src/fetch_data.py` automatically resolves the official FIA/F1 historical timing and 4 Hz telemetry via OpenF1 (`data_source = 'OpenF1 (FastF1 fallback)'`) and caches HTTP responses locally.
+- **Resilient Historical Fallback — OpenF1:** [openf1.org](https://openf1.org/) (**CC BY-NC-SA 4.0 — Non-Commercial Use Only**). When FastF1 timing/telemetry feeds are unavailable without authentication, `src/fetch_data.py` automatically resolves the official FIA/F1 historical timing and 4 Hz telemetry via OpenF1 (`data_source = 'OpenF1 (FastF1 fallback)'`) and caches HTTP responses locally.
 - **Database Reproducibility:** `database/f1_race_data.db`, `data/raw/*`, and `data/cache/` are intentionally excluded via [.gitignore](.gitignore) so private caches and large binaries are never pushed. Running the documented commands in Section 17 cleanly re-creates the full local SQLite database and raw CSVs from historical APIs.
 
 ---
@@ -402,5 +402,6 @@ Sections include Abstract, Performance Engineering Background, Data Sources, Dat
 
 ## 23. License & Non-Affiliation Notice
 
-- **Source Code:** Licensed under the **[MIT License](LICENSE)** (Copyright © 2026 Ramswarup Rajput).
-- **Non-Affiliation Notice:** This is an **independent academic and portfolio engineering project**. It is not affiliated with, endorsed by, sponsored by, or connected to Formula One World Championship Limited, the Fédération Internationale de l'Automobile (FIA), Formula One Management (FOM), or any Formula 1 constructor or driver. No ownership is claimed over historical motorsport data retrieved via FastF1 or OpenF1.
+- **Source Code (`src/`, `dashboard/`, `tests/`, `notebooks/`):** Licensed under the **[MIT License](LICENSE)** (Copyright © 2026 Ramswarup Rajput).
+- **Third-Party Data & Derived Outputs (`docs/`, `reports/`):** Historical timing and telemetry are retrieved at runtime via **FastF1** (`MIT`) and **OpenF1** (**`CC BY-NC-SA 4.0`**, non-commercial, attribution, share-alike). Derived charts, screenshots, and PDF outputs included in this repository are strictly for **non-commercial academic and engineering portfolio evaluation**.
+- **Trademark & Non-Affiliation Disclaimer:** This is an **independent academic engineering project**. It is unofficial and is not affiliated with, endorsed by, sponsored by, or connected to Formula One companies, Formula One World Championship Limited, the Fédération Internationale de l'Automobile (FIA), or any Formula 1 constructor or driver. `F1`, `FORMULA ONE`, `FORMULA 1`, `FIA FORMULA ONE WORLD CHAMPIONSHIP`, `GRAND PRIX`, and related marks are trademarks of **Formula One Licensing B.V.**

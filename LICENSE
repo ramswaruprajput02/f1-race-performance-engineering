@@ -24,18 +24,23 @@ SOFTWARE.
 THIRD-PARTY DATA ATTRIBUTION & NON-AFFILIATION NOTICE
 ================================================================================
 
-1. Independent Academic Project:
+1. Independent Academic Project & Trademark Notice:
    This repository is an independent Mechanical Engineering academic and
-   portfolio project. It is NOT affiliated with, endorsed by, sponsored by,
-   or associated with Formula One World Championship Limited (FOWC), the
-   Fédération Internationale de l'Automobile (FIA), Formula One Management (FOM),
-   or any Formula 1 team or driver.
+   portfolio project. It is unofficial and is NOT affiliated with, endorsed by,
+   sponsored by, or associated with Formula One companies, Formula One World
+   Championship Limited (FOWC), the Fédération Internationale de l'Automobile
+   (FIA), or any Formula 1 team or driver. F1, FORMULA ONE, FORMULA 1, FIA
+   FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX and related marks are trade
+   marks of Formula One Licensing B.V.
 
-2. Historical Motorsport Data:
+2. Historical Motorsport Data & Derived Outputs:
    No ownership is claimed over historical race timing, telemetry, tyre stint,
    pit-stop, or weather datasets accessed via third-party APIs. Historical data
-   is fetched dynamically by the end user at runtime using:
+   is excluded from this Git repository and fetched dynamically by the end user
+   at runtime using:
    - FastF1 (https://docs.fastf1.dev/) — MIT License
-   - OpenF1 (https://openf1.org/) — Public historical timing/telemetry API
-   Usage of Formula 1 names, circuits, event names, and driver abbreviations is
-   strictly factual and academic.
+   - OpenF1 (https://openf1.org/) — Creative Commons Attribution-NonCommercial-
+     ShareAlike 4.0 International (CC BY-NC-SA 4.0; Non-Commercial Use Only)
+   Derived figures, dashboard screenshots, and the technical report under
+   docs/ and reports/ are published strictly for non-commercial academic and
+   engineering portfolio review under OpenF1 CC BY-NC-SA 4.0 attribution.
