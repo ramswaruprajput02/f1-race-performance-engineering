@@ -87,12 +87,25 @@ def test_real_bahrain_2024_db_and_raw_consistency():
     assert summary["dataset_fully_complete"] is True
     assert summary["checks"]["database_record_counts"]["drivers"] == 20
     assert summary["checks"]["database_record_counts"]["laps"] == 1129
-    assert summary["checks"]["database_record_counts"]["telemetry"] >= 40000
+    assert summary["checks"]["database_record_counts"]["telemetry"] >= 41000
     assert summary["checks"]["database_record_counts"]["weather"] == 157
     assert summary["checks"]["database_record_counts"]["pit_stops"] == 43
+    assert summary["checks"]["telemetry_bounds"]["drivers_with_telemetry"] == ["LEC", "VER"]
+    assert (
+        summary["checks"]["source_consistency"]["db_counts"]["telemetry"]
+        == summary["checks"]["source_consistency"]["source_counts"]["telemetry"]
+    )
     assert summary["checks"]["tyre_compound_info"]["compounds_present"] == ["HARD", "SOFT"]
     assert summary["checks"]["source_consistency"]["passed"] is True
     assert summary["checks"]["source_consistency"]["min_lap_diff_sec"] == 0.0
+
+    # Verify both selected telemetry drivers cover all 57 race laps
+    from src.database import load_race_tables
+
+    tel_df = load_race_tables(race_id, DEFAULT_DB_PATH)["telemetry"]
+    for drv in ("VER", "LEC"):
+        drv_laps = int(tel_df[tel_df["driver_code"] == drv]["lap_number"].nunique())
+        assert drv_laps == 57, f"Incomplete telemetry lap coverage for {drv}: {drv_laps}/57"
 
 
 def test_missing_lap_time_never_claims_complete(tmp_path: Path):
@@ -135,3 +148,40 @@ def test_invalid_telemetry_and_lap_gaps_fail_validation(tmp_path: Path):
     assert summary["checks"]["telemetry_bounds"]["invalid_speed_count"] == 1
     assert summary["checks"]["telemetry_bounds"]["invalid_throttle_count"] == 1
     assert summary["checks"]["telemetry_bounds"]["invalid_brake_count"] == 1
+
+
+def test_incomplete_telemetry_ingestion_fails_validation(tmp_path: Path):
+    """Ensure truncated, empty, or NULL-speed telemetry ingestion cannot pass as complete."""
+    # 1. Truncated telemetry relative to source_package must FAIL
+    db_trunc = tmp_path / "trunc.db"
+    pkg_full = _base_package()
+    pkg_full["telemetry"] = pd.concat(
+        [pkg_full["telemetry"], pkg_full["telemetry"].assign(distance=200.0, speed=290.0)],
+        ignore_index=True,
+    )
+    pkg_partial = _base_package()  # Only 1 of 2 telemetry rows written to DB
+    res = insert_race_package(pkg_partial, db_path=db_trunc)
+    val_trunc = validate_race_data(
+        race_id=res["race_id"], db_path=db_trunc, source_package=pkg_full, save_summary=False
+    )
+    assert val_trunc["overall_status"] == "FAIL"
+    assert val_trunc["checks"]["source_consistency"]["counts_match"] is False
+    assert val_trunc["dataset_fully_complete"] is False
+
+    # 2. Empty telemetry table must FAIL
+    db_empty_tel = tmp_path / "empty_tel.db"
+    pkg_empty = _base_package()
+    pkg_empty["telemetry"] = pkg_empty["telemetry"].iloc[0:0]
+    res_e = insert_race_package(pkg_empty, db_path=db_empty_tel)
+    val_e = validate_race_data(race_id=res_e["race_id"], db_path=db_empty_tel, save_summary=False)
+    assert val_e["overall_status"] == "FAIL"
+    assert val_e["checks"]["telemetry_bounds"]["passed"] is False
+
+    # 3. NULL speed sample prevents PASS_COMPLETE
+    db_null_spd = tmp_path / "null_spd.db"
+    pkg_null = _base_package()
+    pkg_null["telemetry"].loc[0, "speed"] = np.nan
+    res_n = insert_race_package(pkg_null, db_path=db_null_spd)
+    val_n = validate_race_data(race_id=res_n["race_id"], db_path=db_null_spd, save_summary=False)
+    assert val_n["overall_status"] == "PASS_WITH_MISSING_VALUES"
+    assert val_n["dataset_fully_complete"] is False

@@ -355,8 +355,8 @@ python -m pytest tests/ -v -m "not local_data" --cov=src --cov-report=term-missi
 ```
 
 **Latest Verified Local Run (after final edits):**
-- Full suite (`tests/`): **`60 passed, 0 failed`** in automated pytest execution (**`85%` coverage** across `src/`).
-- CI-safe subset (`-m "not local_data"`): **`37 passed, 23 deselected`**.
+- Full suite (`tests/`): **`61 passed, 0 failed`** in automated pytest execution (**`85%` coverage** across `src/`).
+- CI-safe subset (`-m "not local_data"`): **`38 passed, 23 deselected`**.
 
 ---
 
@@ -405,3 +405,4 @@ Sections include Abstract, Performance Engineering Background, Data Sources, Dat
 - **Source Code (`src/`, `dashboard/`, `tests/`, `notebooks/`):** Licensed under the **[MIT License](LICENSE)** (Copyright © 2026 Ramswarup Rajput).
 - **Third-Party Data & Derived Outputs (`docs/`, `reports/`):** Historical timing and telemetry are retrieved at runtime via **FastF1** (`MIT`) and **OpenF1** (**`CC BY-NC-SA 4.0`**, non-commercial, attribution, share-alike). Derived charts, screenshots, and PDF outputs included in this repository are strictly for **non-commercial academic and engineering portfolio evaluation**.
 - **Trademark & Non-Affiliation Disclaimer:** This is an **independent academic engineering project**. It is unofficial and is not affiliated with, endorsed by, sponsored by, or connected to Formula One companies, Formula One World Championship Limited, the Fédération Internationale de l'Automobile (FIA), or any Formula 1 constructor or driver. `F1`, `FORMULA ONE`, `FORMULA 1`, `FIA FORMULA ONE WORLD CHAMPIONSHIP`, `GRAND PRIX`, and related marks are trademarks of **Formula One Licensing B.V.**
+- **AI-Assisted Development Acknowledgment:** **Google Antigravity** was used extensively for implementation, debugging, automated test authoring, and documentation assistance during the construction of this repository. AI assistance does **not** replace or represent independent motorsport engineering validation; all equations, regressions, and data checks are verified deterministically via the open-source codebase and test suite.
