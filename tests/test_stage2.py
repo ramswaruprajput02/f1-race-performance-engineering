@@ -74,6 +74,7 @@ def test_extract_tyre_stints_aggregation():
     assert stints.iloc[0]["end_tyre_life"] == 5
 
 
+@pytest.mark.local_data
 def test_cached_fetch_2024_bahrain_gp_works_offline():
     """Verify fetch_race_package runs from local cache for 2024 Bahrain GP without fabricating."""
     pkg = fetch_race_package(
@@ -93,6 +94,7 @@ def test_cached_fetch_2024_bahrain_gp_works_offline():
     assert set(pkg["telemetry"]["driver_code"].unique()) == {"VER", "LEC"}
 
 
+@pytest.mark.local_data
 def test_bahrain_raw_exports_integrity():
     """Verify Stage 2 raw exports exist and reflect real 2024 Bahrain GP race facts."""
     assert BAHRAIN_RAW_DIR.is_dir(), "Missing raw 2024 Bahrain GP export directory"

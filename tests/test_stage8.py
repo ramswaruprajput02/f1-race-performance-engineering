@@ -45,6 +45,7 @@ def test_simulate_race_strategy_exact_arithmetic():
     assert pytest.approx(sim["simulated_total_time_sec"], abs=1e-6) == 386.3
 
 
+@pytest.mark.local_data
 def test_bahrain_2024_two_stop_beats_one_stop_under_observed_deg():
     """Verify 2-stop outperforms 1-stop on high-degradation Bahrain 2024 parameters."""
     tables = load_race_tables(1, DEFAULT_DB_PATH)
@@ -89,6 +90,7 @@ def test_bahrain_2024_two_stop_beats_one_stop_under_observed_deg():
     assert abs(float(comp.iloc[1]["delta_vs_historical_sec"])) < 15.0
 
 
+@pytest.mark.local_data
 def test_strategy_simulator_page_renders_interactively():
     """Verify Page 6 Strategy Simulator renders with zero exceptions via AppTest."""
     at = AppTest.from_file(str(SIM_PAGE), default_timeout=30)

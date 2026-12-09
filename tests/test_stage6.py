@@ -80,6 +80,7 @@ def test_detect_corner_events_synthetic_braking_zone():
     assert corners.iloc[0]["peak_braking_g"] < -2.0
 
 
+@pytest.mark.local_data
 def test_real_bahrain_2024_telemetry_and_pit_analysis():
     """Verify Stage 6 Modules C, D, and E on real 2024 Bahrain GP SQLite data."""
     conn = get_connection(DEFAULT_DB_PATH)

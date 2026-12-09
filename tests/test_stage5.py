@@ -76,6 +76,7 @@ def test_outlier_filter_excludes_sc_or_traffic_laps():
     assert lap5["exclusion_reason"] == "sc_vsc_or_traffic_outlier"
 
 
+@pytest.mark.local_data
 def test_real_bahrain_2024_analysis_ver_vs_lec():
     """Verify Stage 5 Module A and Module B metrics on real 2024 Bahrain GP DB."""
     conn = get_connection(DEFAULT_DB_PATH)

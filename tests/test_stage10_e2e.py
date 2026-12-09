@@ -4,10 +4,12 @@ from pathlib import Path
 import re
 
 import nbformat
+import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.local_data
 def test_jupyter_notebook_valid_and_executable():
     """Verify notebooks/F1_Analysis.ipynb parses cleanly and all code cells execute without error."""
     nb_path = PROJECT_ROOT / "notebooks" / "F1_Analysis.ipynb"

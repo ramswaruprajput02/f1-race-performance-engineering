@@ -27,6 +27,7 @@ def test_dashboard_files_exist():
         assert (PAGES_DIR / fname).is_file(), f"Missing page module: {fname}"
 
 
+@pytest.mark.local_data
 def test_app_entrypoint_renders_cleanly():
     """Verify dashboard/app.py runs cleanly via Streamlit AppTest on 2024 Bahrain GP."""
     at = AppTest.from_file(str(DASHBOARD_APP), default_timeout=30)
@@ -38,6 +39,7 @@ def test_app_entrypoint_renders_cleanly():
     assert "Participating Drivers" in metric_labels
 
 
+@pytest.mark.local_data
 @pytest.mark.parametrize("page_name", PAGE_FILES)
 def test_individual_dashboard_pages_render_without_error(page_name: str):
     """Verify every dashboard page module runs cleanly with default Bahrain 2024 context."""
@@ -48,3 +50,12 @@ def test_individual_dashboard_pages_render_without_error(page_name: str):
     at.session_state["fuel_effect_sec_per_lap"] = 0.055
     at.run()
     assert not at.exception, f"Page {page_name} raised exception: {at.exception}"
+
+
+@pytest.mark.parametrize("page_name", PAGE_FILES)
+def test_individual_dashboard_pages_empty_state_ci_safe(page_name: str):
+    """Verify every dashboard page handles empty/missing race_id cleanly without private DB."""
+    at = AppTest.from_file(str(PAGES_DIR / page_name), default_timeout=30)
+    at.session_state["race_id"] = 999999
+    at.run()
+    assert not at.exception, f"Empty-state crash on {page_name}: {at.exception}"

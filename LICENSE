@@ -1,0 +1,41 @@
+MIT License
+
+Copyright (c) 2026 Ramswarup Rajput
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+THIRD-PARTY DATA ATTRIBUTION & NON-AFFILIATION NOTICE
+================================================================================
+
+1. Independent Academic Project:
+   This repository is an independent Mechanical Engineering academic and
+   portfolio project. It is NOT affiliated with, endorsed by, sponsored by,
+   or associated with Formula One World Championship Limited (FOWC), the
+   Fédération Internationale de l'Automobile (FIA), Formula One Management (FOM),
+   or any Formula 1 team or driver.
+
+2. Historical Motorsport Data:
+   No ownership is claimed over historical race timing, telemetry, tyre stint,
+   pit-stop, or weather datasets accessed via third-party APIs. Historical data
+   is fetched dynamically by the end user at runtime using:
+   - FastF1 (https://docs.fastf1.dev/) — MIT License
+   - OpenF1 (https://openf1.org/) — Public historical timing/telemetry API
+   Usage of Formula 1 names, circuits, event names, and driver abbreviations is
+   strictly factual and academic.

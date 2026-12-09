@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from src.report_generator import (
     DEFAULT_FIGURES_DIR,
     DEFAULT_REPORT_PATH,
@@ -18,6 +20,7 @@ EXPECTED_FIGURES = [
 ]
 
 
+@pytest.mark.local_data
 def test_report_generation_produces_valid_pdf_and_figures(tmp_path: Path):
     """Verify report generator produces all 6 figures and a non-empty valid PDF."""
     out_pdf = tmp_path / "test_report.pdf"

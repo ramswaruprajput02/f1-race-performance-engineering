@@ -21,6 +21,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SIM_PAGE = PROJECT_ROOT / "dashboard" / "pages" / "strategy_simulator.py"
 
 
+@pytest.mark.local_data
 def test_dnf_drivers_gas_and_tsu_saudi_2025_baseline_and_ui():
     """Critical 1: GAS (Lap 1 DNF) & TSU (Lap 2 DNF) use full race distance & clean fallback."""
     conn = get_connection(DEFAULT_DB_PATH)
@@ -91,6 +92,7 @@ def test_sanitize_throttle_sentinel_and_telemetry_metrics():
     assert pytest.approx(summary["coasting_pct"], abs=0.05) == 33.33
 
 
+@pytest.mark.local_data
 def test_saudi_2025_practice_1_db_and_raw_separation():
     """Critical 2: Practice 1 SQLite converts 713 sentinel readings to NULL while raw stays intact."""
     conn = get_connection(DEFAULT_DB_PATH)

@@ -65,6 +65,7 @@ def _base_package() -> dict:
     }
 
 
+@pytest.mark.local_data
 def test_real_bahrain_2024_db_and_raw_consistency():
     """Verify imported 2024 Bahrain GP in database/f1_race_data.db matches raw source."""
     conn = get_connection(DEFAULT_DB_PATH)

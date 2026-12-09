@@ -93,6 +93,7 @@ def test_fixed_effects_insufficient_data_returns_none():
     assert pd.isna(comp.loc["MEDIUM", "pooled_fc_deg_sec_per_lap"])
 
 
+@pytest.mark.local_data
 def test_bahrain_and_saudi_fixed_effects_degradation():
     """Issue 3: Verify positive significant fixed-effects slopes on Bahrain 2024 and Saudi 2025."""
     conn = get_connection(DEFAULT_DB_PATH)
@@ -115,6 +116,7 @@ def test_bahrain_and_saudi_fixed_effects_degradation():
     assert sau_comp.loc["HARD", "pooled_fc_p_value"] < 0.001
 
 
+@pytest.mark.local_data
 def test_practice_1_lap1_pit_out_attribution_fixed():
     """Issue 4: Practice 1 Lap-1 pit-out belongs on Lap 1, NOT misattributed to Lap 2."""
     conn = get_connection(DEFAULT_DB_PATH)
@@ -131,6 +133,7 @@ def test_practice_1_lap1_pit_out_attribution_fixed():
     assert pd.isna(ver_l2["pit_out_time"])
 
 
+@pytest.mark.local_data
 def test_strategy_simulator_uses_empirical_race_defaults_and_guards_practice():
     """Issue 5: Simulator adapts defaults to Bahrain vs Saudi and never uses Practice slopes."""
     conn = get_connection(DEFAULT_DB_PATH)
@@ -191,7 +194,10 @@ def test_bounded_corner_exit_window_stops_before_next_braking():
     assert first["exit_window_sec"] <= 1.8
     assert first["exit_speed_kmh"] < 180.0  # Did not bleed into late-straight peak before next corner
 
-    # Also verify real VER L39 Bahrain Turn 1 exit speed is realistic (< 130 km/h, not old 187 km/h)
+
+@pytest.mark.local_data
+def test_bahrain_ver_l39_turn1_exit_speed():
+    """Issue 6: Verify real VER L39 Bahrain Turn 1 exit speed is realistic (< 120 km/h)."""
     tel = load_race_tables(1, DEFAULT_DB_PATH)["telemetry"]
     v39 = compute_lap_telemetry_kinematics(tel[(tel["driver_code"] == "VER") & (tel["lap_number"] == 39)])
     bah_corners = detect_corner_events(v39)
