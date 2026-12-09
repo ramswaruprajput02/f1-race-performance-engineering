@@ -602,6 +602,84 @@ def insert_race_package(
         conn.close()
 
 
+def append_telemetry_rows(
+    race_id: int,
+    telemetry_df: pd.DataFrame,
+    source: str = "FastF1/OpenF1",
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Incrementally insert telemetry rows for additional drivers into an existing race."""
+    if telemetry_df is None or telemetry_df.empty:
+        return 0
+
+    conn = get_connection(db_path)
+    try:
+        race_row = conn.execute("SELECT race_id FROM RACES WHERE race_id = ?", (int(race_id),)).fetchone()
+        if not race_row:
+            raise ValueError(f"Race ID {race_id} not found.")
+
+        existing_drivers = {
+            row["driver_code"]: int(row["driver_id"])
+            for row in conn.execute(
+                """
+                SELECT DISTINCT d.driver_code, d.driver_id
+                FROM DRIVERS d
+                JOIN LAPS l ON l.driver_id = d.driver_id
+                WHERE l.race_id = ?
+                """,
+                (int(race_id),),
+            ).fetchall()
+        }
+
+        tel_rows = []
+        with conn:
+            for _, row in telemetry_df.iterrows():
+                code = _to_sql_value(row.get("driver_code"))
+                lap_num = _to_sql_int(row.get("lap_number"))
+                ts = _to_sql_value(row.get("timestamp"))
+                if not code or lap_num is None or not ts:
+                    continue
+                if code not in existing_drivers:
+                    existing_drivers[code] = _upsert_driver(
+                        conn, driver_number=None, driver_code=code, driver_name=None, team_name=None
+                    )
+                tel_rows.append(
+                    (
+                        int(race_id),
+                        existing_drivers[code],
+                        lap_num,
+                        ts,
+                        _to_sql_float(row.get("distance")),
+                        _to_sql_float(row.get("speed")),
+                        _to_sql_float(row.get("throttle")),
+                        _to_sql_int(row.get("brake")),
+                        _to_sql_float(row.get("rpm")),
+                        _to_sql_int(row.get("gear")),
+                    )
+                )
+            conn.executemany(
+                """
+                INSERT OR IGNORE INTO TELEMETRY (
+                    race_id, driver_id, lap_number, timestamp,
+                    distance, speed, throttle, brake, rpm, gear
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                tel_rows,
+            )
+            log_import_event(
+                conn,
+                race_id=int(race_id),
+                source=source,
+                records_imported=len(tel_rows),
+                import_status="TELEMETRY_APPENDED",
+                error_message=None,
+            )
+        return len(tel_rows)
+    finally:
+        conn.close()
+
+
 def list_races(db_path: Path | str = DEFAULT_DB_PATH) -> pd.DataFrame:
     """Return all stored races sorted by season descending."""
     if not Path(db_path).exists():

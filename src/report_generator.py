@@ -35,6 +35,7 @@ from reportlab.platypus import (
 
 from src.analysis import (
     DEFAULT_FUEL_EFFECT_SEC_PER_LAP,
+    compute_compound_curve_points,
     get_tyre_degradation_engineering_notes,
     run_race_analysis,
 )
@@ -83,6 +84,7 @@ def generate_engineering_figures(
     driver_b: str = "LEC",
     db_path: Path | str = DEFAULT_DB_PATH,
     figures_dir: Path | str = DEFAULT_FIGURES_DIR,
+    fuel_effect_sec_per_lap: float = DEFAULT_FUEL_EFFECT_SEC_PER_LAP,
 ) -> dict[str, Path]:
     """Generate 6 high-DPI engineering charts from real SQLite calculations."""
     _apply_pub_style()
@@ -90,10 +92,23 @@ def generate_engineering_figures(
     fig_dir.mkdir(parents=True, exist_ok=True)
 
     tables = load_race_tables(race_id, db_path)
-    analysis = run_race_analysis(race_id=race_id, drivers=(driver_a, driver_b), db_path=db_path, save_outputs=False)
+    analysis = run_race_analysis(
+        race_id=race_id,
+        drivers=(driver_a, driver_b),
+        db_path=db_path,
+        fuel_effect_sec_per_lap=fuel_effect_sec_per_lap,
+        save_outputs=False,
+    )
     tel_res = run_telemetry_analysis(race_id=race_id, driver_a=driver_a, driver_b=driver_b, db_path=db_path, save_outputs=False)
     pit_res = run_pit_stop_analysis(race_id=race_id, drivers=(driver_a, driver_b), db_path=db_path, save_outputs=False)
-    baseline = extract_simulation_baseline(tables["laps"], tables["pit_stops"], driver_a)
+    sess_type = str(tables["race"].iloc[0]["session_type"]) if not tables["race"].empty else "Race"
+    baseline = extract_simulation_baseline(
+        tables["laps"],
+        tables["pit_stops"],
+        driver_a,
+        fuel_effect_sec_per_lap=fuel_effect_sec_per_lap,
+        session_type=sess_type,
+    )
 
     prep = analysis["prepared_laps"]
     figures: dict[str, Path] = {}
@@ -164,17 +179,15 @@ def generate_engineering_figures(
     ax1.set_ylabel("Fuel-Corrected Lap Time (s)")
     ax1.legend(fontsize=7.2, loc="best")
 
-    clean_all = prep[prep["is_clean_pace"]].dropna(subset=["compound", "stint", "tyre_life", "fuel_corrected_lap_time"]).copy()
-    clean_all = clean_all.sort_values(["driver_code", "stint", "tyre_life"])
-    base_map = clean_all.groupby(["driver_code", "stint"])["fuel_corrected_lap_time"].apply(lambda s: s.iloc[:2].mean()).to_dict()
-    clean_all["stint_delta"] = [r["fuel_corrected_lap_time"] - base_map[(r["driver_code"], r["stint"])] for _, r in clean_all.iterrows()]
-    for comp in clean_all["compound"].unique():
-        sub_c = clean_all[clean_all["compound"] == comp]
-        med = sub_c.groupby("tyre_life", as_index=False)["stint_delta"].median()
-        ax2.plot(med["tyre_life"], med["stint_delta"], marker="o", markersize=3, linewidth=2.0, color=COMPOUND_HEX.get(str(comp), "#475569"), label=f"{comp} Field Median")
-    ax2.set_title("Full-Field Compound Degradation")
+    aligned_comp = compute_compound_curve_points(prep, analysis["compound_degradation"])
+    if not aligned_comp.empty:
+        for comp in aligned_comp["compound"].unique():
+            sub_c = aligned_comp[aligned_comp["compound"] == comp]
+            med = sub_c.groupby("tyre_life", as_index=False)["stint_pace_delta"].median()
+            ax2.plot(med["tyre_life"], med["stint_pace_delta"], marker="o", markersize=3, linewidth=2.0, color=COMPOUND_HEX.get(str(comp), "#475569"), label=f"{comp} Field Median")
+    ax2.set_title("Full-Field Compound Degradation (FE Aligned)")
     ax2.set_xlabel("Tyre Age (Laps)")
-    ax2.set_ylabel("Pace Loss vs. Fresh Baseline (s)")
+    ax2.set_ylabel("Pace Loss vs. Fresh Anchor (s)")
     ax2.legend(fontsize=8)
     fig.tight_layout()
     p3 = fig_dir / "fig3_tyre_degradation.png"
@@ -182,11 +195,11 @@ def generate_engineering_figures(
     plt.close(fig)
     figures["tyre_degradation"] = p3
 
-    # Figure 4: Fastest-lap telemetry comparison
+    # Figure 4: Fastest-lap 6-channel telemetry comparison (Speed, Δt, Throttle/Brake, RPM, Gear, Long G)
     lc = tel_res["lap_comparison"]
     ka, kb = lc["kinematics_a"], lc["kinematics_b"]
     dist_df = lc["distance_comparison"]
-    fig, axes = plt.subplots(4, 1, figsize=(8.4, 7.2), sharex=True)
+    fig, axes = plt.subplots(6, 1, figsize=(8.4, 9.2), sharex=True, gridspec_kw={"height_ratios": [1.6, 1.0, 1.1, 1.0, 0.9, 1.1]})
     axes[0].plot(ka["distance"], ka["speed"], color="#1D4ED8", linewidth=1.4, label=f"{lc['driver_a']} L{lc['lap_a']}")
     axes[0].plot(kb["distance"], kb["speed"], color="#DC2626", linewidth=1.4, label=f"{lc['driver_b']} L{lc['lap_b']}")
     axes[0].set_ylabel("Speed (km/h)")
@@ -200,15 +213,26 @@ def generate_engineering_figures(
     axes[2].plot(ka["distance"], ka["throttle"], color="#1D4ED8", linewidth=1.1, label="Throttle %")
     axes[2].plot(kb["distance"], kb["throttle"], color="#DC2626", linewidth=1.1, alpha=0.85)
     axes[2].plot(ka["distance"], ka["brake"] * 100, color="#1D4ED8", linestyle=":", linewidth=1.0, label="Brake (0/100)")
-    axes[2].set_ylabel("Throttle / Brake")
+    axes[2].set_ylabel("Thr / Brk")
     axes[2].legend(loc="lower right", fontsize=7.5)
 
-    axes[3].plot(ka["distance"], ka["longitudinal_g"], color="#1D4ED8", linewidth=1.1, label=f"{lc['driver_a']} Long. g")
-    axes[3].plot(kb["distance"], kb["longitudinal_g"], color="#DC2626", linewidth=1.1, alpha=0.85, label=f"{lc['driver_b']} Long. g")
-    axes[3].axhline(0, color="#64748B", linewidth=0.7)
-    axes[3].set_ylabel("Long. Accel (g)")
-    axes[3].set_xlabel("Track Distance (m)")
+    axes[3].plot(ka["distance"], ka["rpm"], color="#1D4ED8", linewidth=1.1, label=f"{lc['driver_a']} RPM")
+    axes[3].plot(kb["distance"], kb["rpm"], color="#DC2626", linewidth=1.1, alpha=0.85, label=f"{lc['driver_b']} RPM")
+    axes[3].set_ylabel("Engine RPM")
     axes[3].legend(loc="lower right", fontsize=7.5)
+
+    axes[4].step(ka["distance"], ka["gear"], where="post", color="#1D4ED8", linewidth=1.1, label=f"{lc['driver_a']} Gear")
+    axes[4].step(kb["distance"], kb["gear"], where="post", color="#DC2626", linewidth=1.1, alpha=0.85, label=f"{lc['driver_b']} Gear")
+    axes[4].set_ylabel("Gear (1–8)")
+    axes[4].set_yticks([2, 4, 6, 8])
+    axes[4].legend(loc="lower right", fontsize=7.5)
+
+    axes[5].plot(ka["distance"], ka["longitudinal_g"], color="#1D4ED8", linewidth=1.1, label=f"{lc['driver_a']} Long. g")
+    axes[5].plot(kb["distance"], kb["longitudinal_g"], color="#DC2626", linewidth=1.1, alpha=0.85, label=f"{lc['driver_b']} Long. g")
+    axes[5].axhline(0, color="#64748B", linewidth=0.7)
+    axes[5].set_ylabel("Long. g")
+    axes[5].set_xlabel("Track Distance (m)")
+    axes[5].legend(loc="lower right", fontsize=7.5)
     fig.tight_layout()
     p4 = fig_dir / "fig4_telemetry_trace.png"
     fig.savefig(p4, dpi=220)
@@ -260,14 +284,18 @@ def generate_engineering_figures(
         baseline["total_laps"],
         ("SOFT", "HARD"),
         baseline["base_zero_fuel_soft_pace_sec"],
+        compound_deg_rates=baseline["compound_deg_rates_sec_per_lap"],
         pit_loss_sec=baseline["default_pit_loss_sec"],
+        fuel_effect_sec_per_lap=fuel_effect_sec_per_lap,
         start_lap_penalty_sec=baseline["start_lap_penalty_sec"],
     )
     s2 = sweep_two_stop_windows(
         baseline["total_laps"],
         ("SOFT", "HARD", "SOFT"),
         baseline["base_zero_fuel_soft_pace_sec"],
+        compound_deg_rates=baseline["compound_deg_rates_sec_per_lap"],
         pit_loss_sec=baseline["default_pit_loss_sec"],
+        fuel_effect_sec_per_lap=fuel_effect_sec_per_lap,
         start_lap_penalty_sec=baseline["start_lap_penalty_sec"],
         step=1,
     )
@@ -338,6 +366,7 @@ def generate_technical_report(
     db_path: Path | str = DEFAULT_DB_PATH,
     output_pdf: Path | str = DEFAULT_REPORT_PATH,
     figures_dir: Path | str = DEFAULT_FIGURES_DIR,
+    fuel_effect_sec_per_lap: float = DEFAULT_FUEL_EFFECT_SEC_PER_LAP,
 ) -> Path:
     """Compile the complete 17-section F1 technical engineering PDF report."""
     figures = generate_engineering_figures(
@@ -346,26 +375,43 @@ def generate_technical_report(
         driver_b=driver_b,
         db_path=db_path,
         figures_dir=figures_dir,
+        fuel_effect_sec_per_lap=fuel_effect_sec_per_lap,
     )
 
     tables = load_race_tables(race_id, db_path)
     race = tables["race"].iloc[0].to_dict()
     val = validate_race_data(race_id=race_id, db_path=db_path, save_summary=False)
-    analysis = run_race_analysis(race_id=race_id, drivers=(driver_a, driver_b), db_path=db_path, save_outputs=False)
+    analysis = run_race_analysis(
+        race_id=race_id,
+        drivers=(driver_a, driver_b),
+        db_path=db_path,
+        fuel_effect_sec_per_lap=fuel_effect_sec_per_lap,
+        save_outputs=False,
+    )
     tel_res = run_telemetry_analysis(race_id=race_id, driver_a=driver_a, driver_b=driver_b, db_path=db_path, save_outputs=False)
     pit_res = run_pit_stop_analysis(race_id=race_id, drivers=(driver_a, driver_b), db_path=db_path, save_outputs=False)
-    baseline = extract_simulation_baseline(tables["laps"], tables["pit_stops"], driver_a)
+    baseline = extract_simulation_baseline(
+        tables["laps"],
+        tables["pit_stops"],
+        driver_a,
+        fuel_effect_sec_per_lap=fuel_effect_sec_per_lap,
+        session_type=str(race.get("session_type", "Race")),
+    )
 
     s1 = sweep_one_stop_window(
         baseline["total_laps"], ("SOFT", "HARD"),
         baseline["base_zero_fuel_soft_pace_sec"],
+        compound_deg_rates=baseline["compound_deg_rates_sec_per_lap"],
         pit_loss_sec=baseline["default_pit_loss_sec"],
+        fuel_effect_sec_per_lap=fuel_effect_sec_per_lap,
         start_lap_penalty_sec=baseline["start_lap_penalty_sec"],
     )
     s2 = sweep_two_stop_windows(
         baseline["total_laps"], ("SOFT", "HARD", "SOFT"),
         baseline["base_zero_fuel_soft_pace_sec"],
+        compound_deg_rates=baseline["compound_deg_rates_sec_per_lap"],
         pit_loss_sec=baseline["default_pit_loss_sec"],
+        fuel_effect_sec_per_lap=fuel_effect_sec_per_lap,
         start_lap_penalty_sec=baseline["start_lap_penalty_sec"],
         step=1,
     )
@@ -376,7 +422,9 @@ def generate_technical_report(
         ["SOFT", "HARD", "SOFT"],
         [17, 37],
         baseline["base_zero_fuel_soft_pace_sec"],
+        compound_deg_rates=baseline["compound_deg_rates_sec_per_lap"],
         pit_loss_sec=baseline["default_pit_loss_sec"],
+        fuel_effect_sec_per_lap=fuel_effect_sec_per_lap,
         start_lap_penalty_sec=baseline["start_lap_penalty_sec"],
         initial_tyre_age=4,
     )
@@ -422,7 +470,7 @@ def generate_technical_report(
             f"representative laps each, {driver_a} achieved a mean pace of {va['avg_lap_time_clean']:.3f} s versus "
             f"{vb['avg_lap_time_clean']:.3f} s for {driver_b} (a {vb['avg_lap_time_clean'] - va['avg_lap_time_clean']:+.3f} s/lap "
             f"advantage), driven primarily by Sector 2 ({pw['s2_mean_delta_sec']:+.3f} s/lap). After fuel-load mass correction "
-            f"({DEFAULT_FUEL_EFFECT_SEC_PER_LAP:.3f} s/lap), full-field pooled degradation measured "
+            f"({fuel_effect_sec_per_lap:.3f} s/lap), full-field pooled degradation measured "
             f"{comp_deg.loc['SOFT', 'pooled_fc_deg_sec_per_lap']:.4f} s/lap on SOFT tyres versus "
             f"{comp_deg.loc['HARD', 'pooled_fc_deg_sec_per_lap']:.4f} s/lap on HARD tyres. Strategy simulations confirm why "
             f"a two-stop race ({best_2['simulated_total_time_sec']:.2f} s optimal) outperformed a one-stop race "
@@ -497,10 +545,11 @@ def generate_technical_report(
         Paragraph(
             f"Representative clean laps exclude Lap 1 standing starts, pit in/out laps, inaccurate timing flags, and slow outliers "
             f"(> 1.07 × driver median). Fuel correction maps every lap L to end-of-race mass via "
-            f"t_fc(L) = t_raw(L) - {DEFAULT_FUEL_EFFECT_SEC_PER_LAP:.3f}·(N - L). Stint degradation uses ordinary least squares "
-            f"regression (scipy.stats.linregress) against tyre age; pooled compound slopes center each stint on its first two clean laps "
-            f"to remove car-performance bias. Telemetry acceleration is computed on a resampled 4 Hz uniform time grid using "
-            f"Savitzky-Golay smoothing prior to dv/dt differentiation.",
+            f"t_fc(L) = t_raw(L) - {fuel_effect_sec_per_lap:.3f}·(N - L). Stint degradation uses ordinary least squares "
+            f"regression (scipy.stats.linregress) against tyre age; pooled compound slopes use within-stint fixed-effects "
+            f"OLS demeaning (x_within = age - mean_stint(age), y_within = t_fc - mean_stint(t_fc)) with residual df = N - K - 1 "
+            f"to eliminate car-speed, starting-age, and SC-restart intercept bias. Telemetry acceleration is computed on a "
+            f"resampled 4 Hz uniform time grid using Savitzky-Golay smoothing prior to dv/dt differentiation.",
             body_style,
         )
     )
@@ -613,7 +662,19 @@ def generate_technical_report(
             ],
         ]
     )
-    story.append(KeepTogether([Paragraph("12. Telemetry Analysis", h1_style), tel_tbl]))
+    tel_prose = Paragraph(
+        f"Across {int(pa['telemetry_laps_count'])} clean telemetry laps, {driver_b} recorded a higher mean straight-line "
+        f"top speed ({pb['mean_top_speed_kmh']:.1f} vs. {pa['mean_top_speed_kmh']:.1f} km/h) and peak speed trap "
+        f"({pb['max_speed_trap_kmh']:.1f} vs. {pa['max_speed_trap_kmh']:.1f} km/h), whereas {driver_a} sustained higher "
+        f"mean lap speed ({pa['mean_lap_speed_kmh']:.2f} vs. {pb['mean_lap_speed_kmh']:.2f} km/h), higher mean corner apex "
+        f"speed ({pa['mean_apex_speed_kmh']:.2f} vs. {pb['mean_apex_speed_kmh']:.2f} km/h), lower braking share "
+        f"({pa['mean_braking_pct']:.2f}% vs. {pb['mean_braking_pct']:.2f}%), and fewer gear shifts per lap "
+        f"({pa['mean_gear_changes_per_lap']:.1f} vs. {pb['mean_gear_changes_per_lap']:.1f}). Longitudinal acceleration "
+        f"a_x = dv/dt is derived after uniform 4 Hz resampling and Savitzky-Golay smoothing; corner exit speeds use a "
+        f"bounded 1.8 s post-apex window truncated before subsequent braking.",
+        body_style,
+    )
+    story.append(KeepTogether([Paragraph("12. Telemetry Analysis", h1_style), tel_tbl, Spacer(1, 6), tel_prose]))
 
     # 13. Results and Graphs
     story.append(PageBreak())
@@ -621,8 +682,8 @@ def generate_technical_report(
     fig_captions = [
         ("lap_progression", "Figure 1: Clean lap-time progression and cumulative race gap (VER vs. LEC).", 16.5, 11.4),
         ("sector_comparison", "Figure 2: Sector 1, 2, and 3 mean and best-sector time deltas (LEC − VER).", 15.5, 7.8),
-        ("tyre_degradation", "Figure 3: Fuel-corrected stint linear regressions and full-field compound degradation.", 16.8, 7.9),
-        ("telemetry_trace", "Figure 4: Fastest-lap aligned telemetry channels (Speed, Time Delta, Throttle/Brake, Longitudinal G).", 16.5, 13.5),
+        ("tyre_degradation", "Figure 3: Fuel-corrected stint linear regressions and fixed-effects compound degradation.", 16.8, 7.9),
+        ("telemetry_trace", "Figure 4: Fastest-lap 6-channel telemetry (Speed, Time Delta, Throttle/Brake, RPM, Gear, Long. G).", 16.5, 15.8),
         ("pit_stints", "Figure 5: Full-grid 20-driver tyre stint and pit-stop timeline.", 16.5, 10.6),
         ("strategy_sim", "Figure 6: Deterministic 1-stop pit-window sweep vs. optimal 2-stop prediction.", 16.0, 7.8),
     ]
@@ -631,25 +692,30 @@ def generate_technical_report(
         story.append(Paragraph(caption, subtitle_style))
 
     # 14. Engineering Interpretation
+    stint_b_s2 = stint_deg[(stint_deg["driver_code"] == driver_b) & (stint_deg["stint"] == 2)]
+    s2_raw = float(stint_b_s2.iloc[0]["raw_deg_sec_per_lap"]) if not stint_b_s2.empty else 0.0
+    s2_fc = float(stint_b_s2.iloc[0]["fuel_corrected_deg_sec_per_lap"]) if not stint_b_s2.empty else 0.0
+    s2_r2 = float(stint_b_s2.iloc[0]["fuel_corrected_r2"]) if not stint_b_s2.empty else 0.0
+
     story.append(Paragraph("14. Engineering Interpretation", h1_style))
     story.append(
         Paragraph(
-            f"Verstappen's {vb['avg_lap_time_clean'] - va['avg_lap_time_clean']:.3f} s/lap clean-pace superiority stemmed primarily "
-            f"from minimum corner speed and traction stability in Sector 2 (+0.404 s/lap mean advantage), despite Leclerc achieving higher "
-            f"mean straight-line speed traps ({pb['mean_top_speed_kmh']:.1f} vs. {pa['mean_top_speed_kmh']:.1f} km/h). "
-            f"Fuel-load correction proved essential: on raw times, Leclerc's Stint 2 HARD slope appeared nearly flat (+0.0065 s/lap), "
-            f"whereas fuel-corrected regression revealed +0.0615 s/lap degradation (R² = 0.762). "
-            f"Consistent with telemetry guardrails, Leclerc's lower mean apex speed ({pb['mean_apex_speed_kmh']:.2f} vs. "
-            f"{pa['mean_apex_speed_kmh']:.2f} km/h) and higher braking share ({pb['mean_braking_pct']:.2f}% vs. "
-            f"{pa['mean_braking_pct']:.2f}%) quantify on-track driving/car behavior but do not by themselves prove a specific "
-            f"mechanical defect without hardware sensor logs.",
+            f"{driver_a}'s {vb['avg_lap_time_clean'] - va['avg_lap_time_clean']:.3f} s/lap clean-pace superiority stemmed primarily "
+            f"from minimum corner speed and traction stability in Sector 2 ({pw['s2_mean_delta_sec']:+.3f} s/lap mean advantage), "
+            f"despite {driver_b} achieving higher mean straight-line speed traps ({pb['mean_top_speed_kmh']:.1f} vs. "
+            f"{pa['mean_top_speed_kmh']:.1f} km/h). Fuel-load correction ({fuel_effect_sec_per_lap:.3f} s/lap) proved essential: "
+            f"on raw times, {driver_b}'s Stint 2 slope appeared nearly flat ({s2_raw:+.4f} s/lap), whereas fuel-corrected "
+            f"regression revealed {s2_fc:+.4f} s/lap degradation (R² = {s2_r2:.3f}). Consistent with telemetry guardrails, "
+            f"{driver_b}'s lower mean apex speed ({pb['mean_apex_speed_kmh']:.2f} vs. {pa['mean_apex_speed_kmh']:.2f} km/h) "
+            f"and higher braking share ({pb['mean_braking_pct']:.2f}% vs. {pa['mean_braking_pct']:.2f}%) quantify on-track "
+            f"car-driver behavior but do not by themselves prove a specific mechanical defect without hardware sensor logs.",
             body_style,
         )
     )
 
     # 15. Limitations
     lim_items = [Paragraph("15. Limitations", h1_style)]
-    for note in get_tyre_degradation_engineering_notes() + get_telemetry_engineering_notes():
+    for note in get_tyre_degradation_engineering_notes(fuel_effect_sec_per_lap=fuel_effect_sec_per_lap) + get_telemetry_engineering_notes():
         lim_items.append(Paragraph(f"• {note}", bullet_style))
     story.append(KeepTogether(lim_items[:3]))
     for item in lim_items[3:]:

@@ -12,6 +12,8 @@ from dashboard.utils import (
     page_banner,
     style_plotly_figure,
 )
+from src.database import DEFAULT_DB_PATH, append_telemetry_rows
+from src.fetch_data import fetch_race_package
 from src.telemetry import (
     compare_driver_telemetry_lap,
     compute_driver_telemetry_profile,
@@ -19,9 +21,43 @@ from src.telemetry import (
 )
 
 
+def _offer_missing_telemetry_fetch(race_df, missing_drivers: list[str], race_id: int) -> None:
+    """Allow the user to fetch telemetry for selected drivers not yet in SQLite."""
+    if race_df.empty or not missing_drivers:
+        return
+    race_row = race_df.iloc[0]
+    missing_str = ", ".join(missing_drivers)
+    st.info(
+        f"Telemetry for **{missing_str}** is not yet stored in SQLite for "
+        f"{int(race_row['season'])} {race_row['grand_prix']} ({race_row['session_type']})."
+    )
+    if st.button(f"Fetch Telemetry for {missing_str}", key=f"fetch_tel_{race_id}_{'_'.join(missing_drivers)}"):
+        with st.spinner(f"Downloading/loading telemetry for {missing_str}..."):
+            try:
+                pkg = fetch_race_package(
+                    season=int(race_row["season"]),
+                    grand_prix=str(race_row["grand_prix"]),
+                    session_type=str(race_row["session_type"]),
+                    telemetry_drivers=missing_drivers,
+                    save_raw=False,
+                )
+                inserted = append_telemetry_rows(
+                    race_id=race_id,
+                    telemetry_df=pkg["telemetry"],
+                    source=str(pkg["race_metadata"].get("data_source", "FastF1/OpenF1")),
+                    db_path=DEFAULT_DB_PATH,
+                )
+                st.cache_data.clear()
+                st.success(f"Stored {inserted:,} telemetry rows for {missing_str}.")
+                st.rerun()
+            except Exception as exc:  # noqa: BLE001
+                st.error(f"Could not fetch telemetry for {missing_str}: {exc}")
+
+
 def render() -> None:
     ctx = get_active_context()
     tables = ctx["tables"]
+    race_df = tables["race"]
     laps_df = tables["laps"]
     tel_df = tables["telemetry"]
     drivers_df = tables["drivers"]
@@ -29,22 +65,24 @@ def render() -> None:
 
     page_banner(
         f"Vehicle Telemetry & Kinematics: {drv_a} vs. {drv_b}",
-        "Speed, throttle, braking, gear shifts, engine RPM, longitudinal acceleration/deceleration, and corner speeds.",
+        "Speed, throttle, braking, gear shifts, engine RPM, longitudinal acceleration/deceleration, and bounded corner speeds.",
     )
 
     if tel_df.empty:
         st.warning("No telemetry rows stored for this race.")
+        _offer_missing_telemetry_fetch(race_df, sorted({drv_a, drv_b}), ctx["race_id"])
         return
 
     tel_drivers = sorted(tel_df["driver_code"].dropna().unique())
+    missing_selected = [d for d in dict.fromkeys([drv_a, drv_b]) if d not in tel_drivers]
+    if missing_selected:
+        _offer_missing_telemetry_fetch(race_df, missing_selected, ctx["race_id"])
+
     sel_a = drv_a if drv_a in tel_drivers else tel_drivers[0]
     sel_b = drv_b if drv_b in tel_drivers else (tel_drivers[1] if len(tel_drivers) > 1 else tel_drivers[0])
 
     if sel_a != drv_a or sel_b != drv_b:
-        st.info(
-            f"Telemetry is currently stored for {tel_drivers}. Showing {sel_a} vs. {sel_b}. "
-            "(You can fetch telemetry for additional drivers via `src/fetch_data.py`.)"
-        )
+        st.caption(f"Currently displaying stored telemetry for {sel_a} vs. {sel_b} (stored drivers: {tel_drivers}).")
 
     laps_a_avail = sorted(tel_df[tel_df["driver_code"] == sel_a]["lap_number"].unique())
     laps_b_avail = sorted(tel_df[tel_df["driver_code"] == sel_b]["lap_number"].unique())
@@ -134,19 +172,19 @@ def render() -> None:
     fig.add_trace(go.Scatter(x=kin_b["distance"], y=kin_b["longitudinal_g"], name=f"{sel_b} Long G", line=dict(color=color_b, width=1.6), showlegend=False), row=6, col=1)
 
     fig.update_xaxes(title_text="Track Distance (m)", row=6, col=1)
-    st.plotly_chart(style_plotly_figure(fig, height=1020), use_container_width=True)
+    st.plotly_chart(style_plotly_figure(fig, height=1020), width="stretch")
 
     c_cor_a, c_cor_b = st.columns(2)
     with c_cor_a:
         st.subheader(f"Detected Corners — {sel_a} (Lap {lap_a})")
-        st.dataframe(comp["corners_a"], use_container_width=True, hide_index=True)
+        st.dataframe(comp["corners_a"], width="stretch", hide_index=True)
     with c_cor_b:
         st.subheader(f"Detected Corners — {sel_b} (Lap {lap_b})")
-        st.dataframe(comp["corners_b"], use_container_width=True, hide_index=True)
+        st.dataframe(comp["corners_b"], width="stretch", hide_index=True)
 
     st.subheader("Module E: Multi-Lap Clean Telemetry Profile")
     profile_df = compute_driver_telemetry_profile(tel_df, laps_df=laps_df, drivers=[sel_a, sel_b])
-    st.dataframe(profile_df, use_container_width=True, hide_index=True)
+    st.dataframe(profile_df, width="stretch", hide_index=True)
 
     with st.expander("Telemetry Calculation & Limitations Notes", expanded=False):
         for note in get_telemetry_engineering_notes():

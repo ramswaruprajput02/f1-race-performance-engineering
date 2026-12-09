@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -21,6 +22,7 @@ COMPOUNDS = ["SOFT", "MEDIUM", "HARD"]
 def render() -> None:
     ctx = get_active_context()
     prep = ctx["prepared_laps"]
+    race_df = ctx["tables"]["race"]
     pit_stops_df = ctx["tables"]["pit_stops"]
     drivers_df = ctx["tables"]["drivers"]
 
@@ -32,6 +34,14 @@ def render() -> None:
     if prep.empty:
         st.warning("No race data loaded in database.")
         return
+
+    sess_type = str(race_df.iloc[0]["session_type"]) if not race_df.empty else "Race"
+    if not race_df.empty and sess_type.lower() not in {"race", "sprint"}:
+        st.warning(
+            f"Active session is **{sess_type}**, not a Race. Strategy simulation assumes "
+            "continuous race fuel burn and stint progression, which do not apply to Practice/Qualifying run plans. "
+            "Using generic reference degradation defaults rather than Practice run slopes."
+        )
 
     st.info(
         "**Model vs. Reality Notice:** All simulated times below are **deterministic predictions** "
@@ -49,33 +59,74 @@ def render() -> None:
         pit_stops_df,
         driver_code=sim_driver,
         fuel_effect_sec_per_lap=ctx["fuel_effect"],
+        session_type=sess_type,
     )
+    if baseline.get("baseline_warning"):
+        st.warning(baseline["baseline_warning"])
+
     total_laps = baseline["total_laps"]
+    if total_laps < 5:
+        st.warning(
+            f"Session distance ({total_laps} laps) is too short to simulate 1-stop and 2-stop pit windows "
+            "(requires at least 5 laps)."
+        )
+        return
+
+    race_key = f"{ctx['race_id']}_{sim_driver}"
+    deg_defaults = baseline["compound_deg_rates_sec_per_lap"]
+    off_defaults = baseline["compound_offsets_sec"]
+    deg_sources = baseline["deg_sources"]
 
     with st.expander("Simulation Physics & Tyre Parameters", expanded=True):
+        st.caption(
+            f"Parameter Sources — SOFT: `{deg_sources['SOFT']}` | "
+            f"MEDIUM: `{deg_sources['MEDIUM']}` | HARD: `{deg_sources['HARD']}`"
+        )
         p1, p2, p3 = st.columns(3)
         with p1:
             base_pace = st.number_input(
                 "Zero-Fuel Fresh SOFT Base Pace (s)",
-                min_value=60.0,
-                max_value=140.0,
+                min_value=40.0,
+                max_value=200.0,
                 value=float(baseline["base_zero_fuel_soft_pace_sec"]),
                 step=0.1,
+                key=f"base_pace_{race_key}",
             )
             pit_loss = st.slider(
                 "Pit-Stop Net Time Loss (s)",
-                min_value=15.0,
-                max_value=35.0,
-                value=float(baseline["default_pit_loss_sec"]),
+                min_value=12.0,
+                max_value=40.0,
+                value=float(np.clip(baseline["default_pit_loss_sec"], 12.0, 40.0)),
                 step=0.2,
+                key=f"pit_loss_{race_key}",
             )
         with p2:
-            deg_soft = st.slider("SOFT Degradation (s/lap)", 0.02, 0.25, 0.105, 0.005)
-            deg_med = st.slider("MEDIUM Degradation (s/lap)", 0.02, 0.20, 0.095, 0.005)
-            deg_hard = st.slider("HARD Degradation (s/lap)", 0.01, 0.18, 0.085, 0.005)
+            deg_soft = st.slider(
+                "SOFT Degradation (s/lap)", 0.01, 0.25,
+                float(np.clip(deg_defaults["SOFT"], 0.01, 0.25)), 0.005,
+                key=f"deg_soft_{ctx['race_id']}",
+            )
+            deg_med = st.slider(
+                "MEDIUM Degradation (s/lap)", 0.01, 0.20,
+                float(np.clip(deg_defaults["MEDIUM"], 0.01, 0.20)), 0.005,
+                key=f"deg_med_{ctx['race_id']}",
+            )
+            deg_hard = st.slider(
+                "HARD Degradation (s/lap)", 0.01, 0.18,
+                float(np.clip(deg_defaults["HARD"], 0.01, 0.18)), 0.005,
+                key=f"deg_hard_{ctx['race_id']}",
+            )
         with p3:
-            off_med = st.slider("MEDIUM Pace Offset vs SOFT (s)", 0.0, 2.0, 0.45, 0.05)
-            off_hard = st.slider("HARD Pace Offset vs SOFT (s)", 0.0, 2.5, 0.85, 0.05)
+            off_med = st.slider(
+                "MEDIUM Pace Offset vs SOFT (s)", 0.0, 2.0,
+                float(np.clip(off_defaults["MEDIUM"], 0.0, 2.0)), 0.05,
+                key=f"off_med_{ctx['race_id']}",
+            )
+            off_hard = st.slider(
+                "HARD Pace Offset vs SOFT (s)", 0.0, 2.5,
+                float(np.clip(off_defaults["HARD"], 0.0, 2.5)), 0.05,
+                key=f"off_hard_{ctx['race_id']}",
+            )
             available_compounds = st.multiselect(
                 "Available Tyre Compounds",
                 COMPOUNDS,
@@ -99,11 +150,14 @@ def render() -> None:
             index=available_compounds.index(default_one_c2),
             key="1s_c2",
         )
+        min_stint_1s = min(8, max(1, total_laps // 3))
+        one_max = max(min_stint_1s + 1, total_laps - min_stint_1s)
+        one_default = min(max(min_stint_1s, total_laps // 2), one_max)
         one_pit = st.slider(
             "1-Stop Pit Lap",
-            min_value=8,
-            max_value=max(9, total_laps - 8),
-            value=min(26, total_laps // 2),
+            min_value=min_stint_1s,
+            max_value=one_max,
+            value=one_default,
             key="1s_pit",
         )
 
@@ -117,20 +171,27 @@ def render() -> None:
             key="2s_c2",
         )
         two_c3 = st.selectbox("2-Stop Stint 3 Compound", available_compounds, index=0, key="2s_c3")
+        min_stint_2s = min(8, max(1, total_laps // 4))
+        p1_max = max(min_stint_2s, total_laps - 2 * min_stint_2s)
+        p1_default = min(max(min_stint_2s, total_laps // 3), p1_max)
         two_p1 = st.slider(
             "2-Stop Pit Lap 1",
-            min_value=8,
-            max_value=max(10, total_laps - 18),
-            value=min(17, total_laps // 3),
+            min_value=min_stint_2s,
+            max_value=p1_max,
+            value=p1_default,
             key="2s_p1",
-        )
+        ) if p1_max > min_stint_2s else min_stint_2s
+
+        p2_min = two_p1 + min_stint_2s
+        p2_max = max(p2_min, total_laps - min_stint_2s)
+        p2_default = min(max(p2_min, (2 * total_laps) // 3), p2_max)
         two_p2 = st.slider(
             "2-Stop Pit Lap 2",
-            min_value=two_p1 + 8,
-            max_value=max(two_p1 + 9, total_laps - 8),
-            value=max(two_p1 + 10, min(37, (2 * total_laps) // 3)),
+            min_value=p2_min,
+            max_value=p2_max,
+            value=p2_default,
             key="2s_p2",
-        )
+        ) if p2_max > p2_min else p2_min
 
     sim_1 = simulate_race_strategy(
         total_laps=total_laps,
@@ -241,7 +302,7 @@ def render() -> None:
         historical_pit_laps=baseline["historical_pit_laps"],
     )
     st.subheader("Simulated Predictions vs. Historical Race Result")
-    st.dataframe(comp_table, use_container_width=True, hide_index=True)
+    st.dataframe(comp_table, width="stretch", hide_index=True)
 
     c_left, c_right = st.columns(2)
     with c_left:
@@ -266,7 +327,7 @@ def render() -> None:
             xaxis_title="Pit-Stop Lap",
             yaxis_title="Simulated Total Race Time (s)",
         )
-        st.plotly_chart(style_plotly_figure(fig_w1, height=380), use_container_width=True)
+        st.plotly_chart(style_plotly_figure(fig_w1, height=380), width="stretch")
 
     with c_right:
         piv = sweep_2.pivot(index="pit_lap_1", columns="pit_lap_2", values="simulated_total_time_sec")
@@ -284,7 +345,7 @@ def render() -> None:
             xaxis_title="Pit Stop 2 Lap",
             yaxis_title="Pit Stop 1 Lap",
         )
-        st.plotly_chart(style_plotly_figure(fig_w2, height=380), use_container_width=True)
+        st.plotly_chart(style_plotly_figure(fig_w2, height=380), width="stretch")
 
     # Lap-by-lap cumulative gap: Simulated vs Historical Actual
     drv_hist = prep[prep["driver_code"] == sim_driver].sort_values("lap_number").copy()
@@ -322,7 +383,7 @@ def render() -> None:
             xaxis_title="Lap Number",
             yaxis_title="Cumulative Delta vs. Historical (s)",
         )
-        st.plotly_chart(style_plotly_figure(fig_cum, height=380), use_container_width=True)
+        st.plotly_chart(style_plotly_figure(fig_cum, height=380), width="stretch")
 
 
 render()

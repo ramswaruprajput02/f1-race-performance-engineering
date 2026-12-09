@@ -81,21 +81,21 @@ def render() -> None:
         yaxis_title="Driver",
         yaxis=dict(categoryorder="array", categoryarray=driver_order),
     )
-    st.plotly_chart(style_plotly_figure(fig_stints, height=620), use_container_width=True)
+    st.plotly_chart(style_plotly_figure(fig_stints, height=620), width="stretch")
 
     st.subheader(f"Selected Drivers Strategy Comparison ({drv_a} vs. {drv_b})")
-    st.dataframe(strat_sel, use_container_width=True, hide_index=True)
+    st.dataframe(strat_sel, width="stretch", hide_index=True)
 
     st.subheader(f"Pit-Stop Detail & Net Time Loss ({drv_a} & {drv_b})")
-    st.dataframe(pits_sel, use_container_width=True, hide_index=True)
+    st.dataframe(pits_sel, width="stretch", hide_index=True)
 
     col_pat, col_all = st.columns([1.0, 1.3])
     with col_pat:
         st.subheader("Strategy Families Across Grid")
-        st.dataframe(patterns, use_container_width=True, hide_index=True)
+        st.dataframe(patterns, width="stretch", hide_index=True)
     with col_all:
         st.subheader("All Drivers Strategy Summary")
-        st.dataframe(field_strat, use_container_width=True, hide_index=True)
+        st.dataframe(field_strat, width="stretch", hide_index=True)
 
 
 render()

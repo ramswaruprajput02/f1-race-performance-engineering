@@ -64,8 +64,27 @@ def _timedelta_to_seconds(series: pd.Series) -> pd.Series:
     """Convert a Pandas Timedelta series to float seconds, preserving NaT as NaN."""
     if series is None or len(series) == 0:
         return pd.Series(dtype="float64")
+    if pd.api.types.is_datetime64_any_dtype(series.dtype):
+        # All-NaT Series can infer datetime64[s] in Pandas 3+, which raises TypeError in to_timedelta.
+        if series.isna().all():
+            return pd.Series(np.nan, index=series.index, dtype="float64")
+        series = series.astype(object)
     td = pd.to_timedelta(series, errors="coerce")
     return td.dt.total_seconds()
+
+
+def sanitize_throttle_series(series: pd.Series) -> tuple[pd.Series, int]:
+    """Convert FIA out-of-range throttle sentinels (e.g. 104 = unavailable) to NaN.
+
+    Valid throttle values in [0, 100] are preserved untouched; values < 0 or > 100
+    are converted to NaN (stored as SQL NULL) so they are never treated as 100% throttle.
+    """
+    thr = pd.to_numeric(series, errors="coerce")
+    sentinel_mask = thr.notna() & ((thr < 0.0) | (thr > 100.0))
+    sentinel_count = int(sentinel_mask.sum())
+    if sentinel_count > 0:
+        thr = thr.where(~sentinel_mask, np.nan)
+    return thr, sentinel_count
 
 
 def _session_timedelta_to_iso(
@@ -407,6 +426,14 @@ def extract_telemetry(
 
             brake_numeric = pd.to_numeric(car_data.get("Brake"), errors="coerce")
             brake_flag = (brake_numeric > 0).astype("Int64").where(brake_numeric.notna(), pd.NA)
+            clean_throttle, sentinel_cnt = sanitize_throttle_series(car_data.get("Throttle"))
+            if sentinel_cnt > 0:
+                LOGGER.info(
+                    "Converted %d out-of-range throttle sentinel readings (>100 or <0) to NULL for %s lap %s.",
+                    sentinel_cnt,
+                    driver_code,
+                    lap_num_int,
+                )
 
             lap_df = pd.DataFrame(
                 {
@@ -415,7 +442,7 @@ def extract_telemetry(
                     "timestamp": ts_series,
                     "distance": pd.to_numeric(car_data.get("Distance"), errors="coerce"),
                     "speed": pd.to_numeric(car_data.get("Speed"), errors="coerce"),
-                    "throttle": pd.to_numeric(car_data.get("Throttle"), errors="coerce"),
+                    "throttle": clean_throttle,
                     "brake": brake_flag,
                     "rpm": pd.to_numeric(car_data.get("RPM"), errors="coerce"),
                     "gear": pd.to_numeric(car_data.get("nGear"), errors="coerce").astype("Int64"),
@@ -647,7 +674,11 @@ def _fetch_via_openf1(
             if p_dur is not None:
                 pit_in_sec = float(pit_out_sec - float(p_dur))
                 pit_in_map[(drv_i, lap_i)] = pit_in_sec
-            pit_out_map[(drv_i, lap_i + 1)] = pit_out_sec
+                pit_out_map[(drv_i, lap_i + 1)] = pit_out_sec
+            else:
+                # Session-start or standalone pit exit (no prior in-lap pit_duration):
+                # attribute pit_out_time to lap_i itself rather than misattributing to lap_i + 1.
+                pit_out_map[(drv_i, lap_i)] = pit_out_sec
 
         pit_rows.append(
             {
@@ -819,6 +850,14 @@ def _fetch_via_openf1(
             brake_num = pd.to_numeric(slice_df["brake"], errors="coerce")
             brake_flag = (brake_num > 0).astype("Int64").where(brake_num.notna(), pd.NA)
             dist_series = _integrate_lap_distance(slice_df["ts"], slice_df["speed"])
+            clean_throttle, sentinel_cnt = sanitize_throttle_series(slice_df["throttle"])
+            if sentinel_cnt > 0:
+                LOGGER.debug(
+                    "Converted %d out-of-range throttle sentinel readings to NULL for %s lap %s.",
+                    sentinel_cnt,
+                    driver_code,
+                    lap_n,
+                )
 
             lap_tel = pd.DataFrame(
                 {
@@ -827,7 +866,7 @@ def _fetch_via_openf1(
                     "timestamp": slice_df["date"].astype(str),
                     "distance": dist_series,
                     "speed": pd.to_numeric(slice_df["speed"], errors="coerce"),
-                    "throttle": pd.to_numeric(slice_df["throttle"], errors="coerce"),
+                    "throttle": clean_throttle,
                     "brake": brake_flag,
                     "rpm": pd.to_numeric(slice_df["rpm"], errors="coerce"),
                     "gear": pd.to_numeric(slice_df["n_gear"], errors="coerce").astype("Int64"),

@@ -120,7 +120,7 @@ def render() -> None:
         xaxis_title="Lap Number",
         yaxis_title=y_label,
     )
-    st.plotly_chart(style_plotly_figure(fig_laps, height=450), use_container_width=True)
+    st.plotly_chart(style_plotly_figure(fig_laps, height=450), width="stretch")
 
     col_gap, col_sec = st.columns(2)
     with col_gap:
@@ -141,7 +141,7 @@ def render() -> None:
             xaxis_title="Lap Number",
             yaxis_title="Cumulative Gap (seconds, + means A ahead)",
         )
-        st.plotly_chart(style_plotly_figure(fig_gap, height=370), use_container_width=True)
+        st.plotly_chart(style_plotly_figure(fig_gap, height=370), width="stretch")
 
     with col_sec:
         sec_res = compute_sector_comparison(prep, drivers=[drv_a, drv_b])
@@ -161,13 +161,13 @@ def render() -> None:
             xaxis_title="Track Sector",
             yaxis_title="Time Delta (s)",
         )
-        st.plotly_chart(style_plotly_figure(fig_sec, height=370), use_container_width=True)
+        st.plotly_chart(style_plotly_figure(fig_sec, height=370), width="stretch")
 
     st.subheader("Driver Pace & Consistency Summary")
-    st.dataframe(summary_df, use_container_width=True, hide_index=True)
+    st.dataframe(summary_df, width="stretch", hide_index=True)
 
     st.subheader("Sector Comparison Table")
-    st.dataframe(sec_res["per_driver"], use_container_width=True, hide_index=True)
+    st.dataframe(sec_res["per_driver"], width="stretch", hide_index=True)
 
 
 render()

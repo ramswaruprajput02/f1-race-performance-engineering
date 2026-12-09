@@ -16,7 +16,7 @@ A reproducible motorsport data engineering, vehicle telemetry, and race strategy
 | **Sector 2 Mean Delta** | Baseline | **`+0.404 s/lap`** | Decisive gap in technical corners (Turns 4–13) |
 | **Max Speed Trap / Mean Apex** | `324.0` / **`113.85 km/h`** | **`325.0`** / `111.81 km/h` | `LEC` faster on straights; `VER` faster in corners |
 | **Pit-Stop Strategy** | 2-Stop (`SOFT → HARD → SOFT`) | 2-Stop (`SOFT → HARD → HARD`) | Net pit losses: `49.70 s` (`VER`), `48.62 s` (`LEC`) |
-| **Full-Field Pooled Deg (Fuel-Corr.)** | `SOFT`: **`+0.1059 s/lap`** | `HARD`: **`+0.0942 s/lap`** | `MEDIUM` unused (`NOT_USED_IN_SESSION`) |
+| **Full-Field Pooled Deg (FE, Fuel-Corr.)** | `SOFT`: **`+0.1211 s/lap`** | `HARD`: **`+0.0940 s/lap`** | `MEDIUM` unused (`NOT_USED_IN_SESSION`) |
 
 ### Engineering Visualizations
 
@@ -83,7 +83,7 @@ Seven normalized SQLite tables with `PRAGMA foreign_keys = ON`, composite primar
 ## Core Engineering Methodology
 
 - **Fuel-Load Mass Correction:** Cars start with ~100–110 kg of fuel and burn ~1.8 kg/lap (~`0.055 s/lap` pace improvement). Raw lap times are normalized to end-of-race low fuel via $t_{\text{fc}}(L) = t_{\text{raw}}(L) - k_{\text{fuel}} \cdot (N_{\text{total}} - L)$. Without this correction, Leclerc's Stint 2 `HARD` slope appeared nearly flat (`+0.0065 s/lap`, $R^2=0.034$), whereas fuel-corrected regression revealed **`+0.0615 s/lap`** ($R^2=0.762$).
-- **Within-Stint Compound Regression:** Pooled `SOFT` vs. `HARD` regressions center each stint on its opening clean laps so car speed differences do not bias compound degradation slopes.
+- **Within-Stint Fixed-Effects Compound Regression:** Pooled `SOFT` vs. `HARD` regressions demean both tyre age and fuel-corrected lap time within each stint ($x_{\text{within}}, y_{\text{within}}$) so car speed, starting tyre age, and Safety-Car restarts do not bias compound degradation slopes.
 - **4 Hz Telemetry Kinematics:** Speed ($\text{km/h}$) is converted to $\text{m/s}$, resampled onto a uniform $4\text{ Hz}$ ($\Delta t = 0.25\text{ s}$) grid, smoothed with a Savitzky-Golay filter, and differentiated ($a_x = dv/dt$) to suppress $\pm 1\text{ km/h}$ quantization noise.
 - **Deterministic Strategy Simulator:** Compares 1-stop vs. 2-stop pit windows (`SIMULATED PREDICTION`) explicitly against `HISTORICAL ACTUAL` race results.
 
@@ -117,7 +117,7 @@ Seven normalized SQLite tables with `PRAGMA foreign_keys = ON`, composite primar
    ```
 6. **Run the complete automated test suite:**
    ```powershell
-   python -m pytest tests/ -v
+   python -m pytest tests/ -v --cov=src --cov-report=term-missing
    ```
 
 ---

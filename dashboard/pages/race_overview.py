@@ -85,7 +85,7 @@ def render() -> None:
             xaxis_title="UTC Timestamp",
             yaxis_title="Temperature (°C)",
         )
-        st.plotly_chart(style_plotly_figure(fig_w, height=320), use_container_width=True)
+        st.plotly_chart(style_plotly_figure(fig_w, height=320), width="stretch")
     else:
         st.info("No weather telemetry available for this session.")
 
@@ -97,7 +97,7 @@ def render() -> None:
         display_drivers = drivers_df[["driver_number", "driver_code", "driver_name", "team_name"]].copy()
         display_drivers["laps_recorded"] = display_drivers["driver_code"].map(lap_counts).fillna(0).astype(int)
         display_drivers["telemetry_stored"] = display_drivers["driver_code"].isin(tel_drivers)
-        st.dataframe(display_drivers, use_container_width=True, hide_index=True)
+        st.dataframe(display_drivers, width="stretch", hide_index=True)
 
     with col_right:
         st.subheader("Data Validation & Integrity Audit")
@@ -112,13 +112,13 @@ def render() -> None:
             {"Check": "Telemetry Physics Bounds", "Result": "PASS" if checks["telemetry_bounds"]["passed"] else "FAIL"},
             {"Check": "Telemetry Drivers", "Result": ", ".join(checks["telemetry_bounds"].get("drivers_with_telemetry", [])) or "None"},
         ]
-        st.dataframe(pd.DataFrame(audit_rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(audit_rows), width="stretch", hide_index=True)
 
         st.subheader("Database Import Audit Log")
         if not import_log_df.empty:
             st.dataframe(
                 import_log_df[["log_id", "import_date", "source", "records_imported", "import_status"]],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 

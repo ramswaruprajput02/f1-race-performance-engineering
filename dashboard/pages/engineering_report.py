@@ -93,20 +93,20 @@ def render() -> None:
 
     st.subheader("3. Calculated Summary Tables")
     st.markdown("**Compound Degradation (Full Field)**")
-    st.dataframe(comp_deg, use_container_width=True, hide_index=True)
+    st.dataframe(comp_deg, width="stretch", hide_index=True)
 
     st.markdown(f"**Stint-Level Degradation ({drv_a} & {drv_b})**")
-    st.dataframe(stint_deg, use_container_width=True, hide_index=True)
+    st.dataframe(stint_deg, width="stretch", hide_index=True)
 
     st.markdown(f"**Pit-Stop Strategy ({drv_a} & {drv_b})**")
-    st.dataframe(strat_sel, use_container_width=True, hide_index=True)
+    st.dataframe(strat_sel, width="stretch", hide_index=True)
 
     if tel_prof is not None and not tel_prof.empty:
         st.markdown(f"**Multi-Lap Telemetry Profile ({drv_a} & {drv_b})**")
-        st.dataframe(tel_prof, use_container_width=True, hide_index=True)
+        st.dataframe(tel_prof, width="stretch", hide_index=True)
 
     st.subheader("4. Engineering Interpretations & Data Limitations")
-    for note in get_tyre_degradation_engineering_notes():
+    for note in get_tyre_degradation_engineering_notes(fuel_effect_sec_per_lap=ctx["fuel_effect"]):
         st.markdown(f"- {note}")
     for note in get_telemetry_engineering_notes():
         st.markdown(f"- {note}")

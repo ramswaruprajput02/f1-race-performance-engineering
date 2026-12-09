@@ -27,7 +27,7 @@ from typing import Any, Iterable
 
 import numpy as np
 import pandas as pd
-from scipy.stats import linregress
+from scipy.stats import linregress, t as student_t
 
 from src.database import DEFAULT_DB_PATH, load_race_tables
 
@@ -44,7 +44,9 @@ STANDARD_DRY_COMPOUNDS = ("SOFT", "MEDIUM", "HARD")
 DEFAULT_FUEL_EFFECT_SEC_PER_LAP = 0.055
 
 
-def get_tyre_degradation_engineering_notes() -> list[str]:
+def get_tyre_degradation_engineering_notes(
+    fuel_effect_sec_per_lap: float = DEFAULT_FUEL_EFFECT_SEC_PER_LAP,
+) -> list[str]:
     """Return explicit engineering caveats for interpreting lap-time degradation."""
     return [
         (
@@ -53,8 +55,8 @@ def get_tyre_degradation_engineering_notes() -> list[str]:
             "changes can slow a car even when measurable tread depth remains."
         ),
         (
-            "Fuel-load burn (~1.7-1.9 kg/lap, ~0.055 s/lap pace gain) masks raw tyre "
-            "degradation. Without fuel correction, raw stint slopes understate true tyre loss."
+            f"Fuel-load burn (~1.7-1.9 kg/lap, configured sensitivity {fuel_effect_sec_per_lap:.3f} s/lap) "
+            "masks raw tyre degradation. Without fuel correction, raw stint slopes understate true tyre loss."
         ),
         (
             "Traffic, dirty air, DRS trains, blue flags, and overtaking battles add "
@@ -72,7 +74,11 @@ def get_tyre_degradation_engineering_notes() -> list[str]:
         (
             "Different stints experience different fuel loads, track temperatures, and "
             "strategic pace targets (pushing vs. tyre management), so stint-level slopes "
-            "must be evaluated separately alongside pooled compound curves."
+            "must be evaluated separately alongside fixed-effects pooled compound curves."
+        ),
+        (
+            "Observational OLS slopes quantify statistical pace association with tyre age, "
+            "not direct causal physical wear without controlled track/stint randomization."
         ),
     ]
 
@@ -441,17 +447,91 @@ def compute_stint_degradation(
     return out
 
 
+def compute_centered_compound_laps(
+    prepared_laps: pd.DataFrame,
+    min_stint_clean_laps: int = 2,
+) -> pd.DataFrame:
+    """Compute within-stint fixed-effects demeaned observations for each compound.
+
+    For each stint i with >= ``min_stint_clean_laps`` and >= 2 distinct tyre ages:
+        x_within = tyre_life - mean_stint(tyre_life)
+        y_within = fuel_corrected_lap_time - mean_stint(fuel_corrected_lap_time)
+    """
+    if prepared_laps is None or prepared_laps.empty:
+        return pd.DataFrame()
+
+    clean = prepared_laps[prepared_laps["is_clean_pace"]].dropna(
+        subset=["driver_code", "compound", "stint", "tyre_life", "fuel_corrected_lap_time"]
+    ).copy()
+    if clean.empty:
+        return pd.DataFrame()
+
+    # Keep only stints that contribute within-stint variation (>=2 laps and >=2 tyre ages)
+    stint_stats = clean.groupby(["driver_code", "stint", "compound"]).agg(
+        n=("tyre_life", "count"),
+        u=("tyre_life", "nunique"),
+    )
+    valid_keys = set(stint_stats[(stint_stats["n"] >= min_stint_clean_laps) & (stint_stats["u"] >= 2)].index)
+    if not valid_keys:
+        return pd.DataFrame()
+
+    mask = [
+        (r["driver_code"], r["stint"], r["compound"]) in valid_keys
+        for _, r in clean.iterrows()
+    ]
+    valid = clean.loc[mask].copy()
+    grp_cols = ["driver_code", "stint", "compound"]
+    valid["x_within"] = valid["tyre_life"] - valid.groupby(grp_cols)["tyre_life"].transform("mean")
+    valid["y_within"] = valid["fuel_corrected_lap_time"] - valid.groupby(grp_cols)["fuel_corrected_lap_time"].transform("mean")
+    return valid
+
+
+def compute_compound_curve_points(
+    prepared_laps: pd.DataFrame,
+    compound_deg_df: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Align each stint to tyre_life=1 using fixed-effects slopes for clean plotting.
+
+    For stint i on compound C with estimated fixed-effects slope beta:
+        stint_fresh_anchor = mean_stint(y) - beta * (mean_stint(tyre_life) - 1)
+        stint_pace_delta   = fuel_corrected_lap_time - stint_fresh_anchor
+    """
+    within_df = compute_centered_compound_laps(prepared_laps, min_stint_clean_laps=2)
+    if within_df.empty:
+        return pd.DataFrame()
+
+    if compound_deg_df is None or compound_deg_df.empty:
+        compound_deg_df = compute_compound_degradation(prepared_laps)
+
+    slope_map = {
+        str(r["compound"]): float(r["pooled_fc_deg_sec_per_lap"])
+        for _, r in compound_deg_df.iterrows()
+        if pd.notna(r.get("pooled_fc_deg_sec_per_lap"))
+    }
+    within_df["fe_slope"] = within_df["compound"].map(slope_map).fillna(0.0)
+    grp_cols = ["driver_code", "stint", "compound"]
+    stint_mean_y = within_df.groupby(grp_cols)["fuel_corrected_lap_time"].transform("mean")
+    stint_mean_x = within_df.groupby(grp_cols)["tyre_life"].transform("mean")
+    within_df["stint_pace_delta"] = within_df["fuel_corrected_lap_time"] - (
+        stint_mean_y - within_df["fe_slope"] * (stint_mean_x - 1.0)
+    )
+    return within_df
+
+
 def compute_compound_degradation(
     prepared_laps: pd.DataFrame,
     min_clean_laps: int = 6,
 ) -> pd.DataFrame:
-    """Module B: Compare SOFT, MEDIUM, and HARD compound performance and pooled degradation.
+    """Module B: Compare SOFT, MEDIUM, and HARD performance using fixed-effects OLS.
 
-    To combine stints from faster and slower cars without car-pace bias, each clean lap's
-    fuel-corrected time is centered relative to the mean of the first two clean laps of
-    that specific stint (``stint_pace_delta_sec``), then regressed against ``tyre_life``.
-    Compounds absent from the session (e.g. MEDIUM in 2024 Bahrain Race) are reported
-    explicitly as ``NOT_USED_IN_SESSION``.
+    Methodology (Within-Stint Fixed-Effects Demeaning):
+        Each stint i is demeaned around its own clean-lap mean:
+            x_within = tyre_life - mean_stint(tyre_life)
+            y_within = fuel_corrected_lap_time - mean_stint(fuel_corrected_lap_time)
+        Regressing y_within on x_within absorbs car-speed differences, starting
+        tyre-age offsets, and Safety-Car restart level shifts without initial-lap bias.
+        P-values use fixed-effects residual degrees of freedom (N - K_stints - 1).
+        Compounds absent from the session are reported as ``NOT_USED_IN_SESSION``.
     """
     columns = [
         "compound",
@@ -470,24 +550,10 @@ def compute_compound_degradation(
     if prepared_laps is None or prepared_laps.empty:
         return pd.DataFrame(columns=columns)
 
-    # Center each stint on its early-stint baseline so car speed differences don't bias slope
     clean_all = prepared_laps[prepared_laps["is_clean_pace"]].dropna(
         subset=["compound", "stint", "tyre_life", "fuel_corrected_lap_time"]
     ).copy()
-
-    if not clean_all.empty:
-        clean_all = clean_all.sort_values(["driver_code", "stint", "tyre_life"])
-        baseline_map = (
-            clean_all.groupby(["driver_code", "stint"])["fuel_corrected_lap_time"]
-            .apply(lambda s: s.iloc[:2].mean())
-            .to_dict()
-        )
-        clean_all["stint_baseline_fc"] = [
-            baseline_map[(r["driver_code"], r["stint"])] for _, r in clean_all.iterrows()
-        ]
-        clean_all["stint_pace_delta_sec"] = (
-            clean_all["fuel_corrected_lap_time"] - clean_all["stint_baseline_fc"]
-        )
+    within_df = compute_centered_compound_laps(prepared_laps, min_stint_clean_laps=2)
 
     observed_compounds = [str(c) for c in prepared_laps["compound"].dropna().unique()]
     ordered_compounds = list(STANDARD_DRY_COMPOUNDS) + [
@@ -517,15 +583,25 @@ def compute_compound_degradation(
             continue
 
         clean_comp = clean_all[clean_all["compound"] == comp] if not clean_all.empty else pd.DataFrame()
+        fe_comp = within_df[within_df["compound"] == comp] if not within_df.empty else pd.DataFrame()
+
         slope = r2 = p_val = None
-        if len(clean_comp) >= min_clean_laps and clean_comp["tyre_life"].nunique() >= 2:
-            reg = linregress(
-                clean_comp["tyre_life"].to_numpy(dtype=float),
-                clean_comp["stint_pace_delta_sec"].to_numpy(dtype=float),
-            )
+        if len(fe_comp) >= min_clean_laps and fe_comp["x_within"].nunique() >= 2:
+            x_w = fe_comp["x_within"].to_numpy(dtype=float)
+            y_w = fe_comp["y_within"].to_numpy(dtype=float)
+            reg = linregress(x_w, y_w)
             slope = round(float(reg.slope), 5)
-            r2 = round(float(reg.rvalue ** 2), 4)
-            p_val = round(float(reg.pvalue), 5)
+            r_sq = float(reg.rvalue ** 2)
+            r2 = round(r_sq, 4)
+
+            # Fixed-effects degrees of freedom: N - K_stints - 1
+            k_stints = int(fe_comp[["driver_code", "stint"]].drop_duplicates().shape[0])
+            df_resid = len(fe_comp) - k_stints - 1
+            if df_resid > 0 and r_sq < 1.0:
+                t_stat = abs(float(reg.rvalue)) * np.sqrt(df_resid / (1.0 - r_sq))
+                p_val = round(float(2.0 * student_t.sf(t_stat, df=df_resid)), 6)
+            else:
+                p_val = round(float(reg.pvalue), 6)
 
         valid_times = all_comp["lap_time"].dropna()
         rows.append(
@@ -614,7 +690,7 @@ def run_race_analysis(
     all_stint_degradation = compute_stint_degradation(prepared_laps, drivers=None)
     compound_degradation = compute_compound_degradation(prepared_laps)
     weather_summary = summarize_weather_conditions(tables["weather"])
-    notes = get_tyre_degradation_engineering_notes()
+    notes = get_tyre_degradation_engineering_notes(fuel_effect_sec_per_lap=fuel_effect_sec_per_lap)
 
     if save_outputs:
         out_dir = Path(processed_dir)

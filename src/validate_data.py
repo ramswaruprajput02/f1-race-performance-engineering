@@ -157,6 +157,7 @@ def validate_race_data(
         dist = pd.to_numeric(tel_df["distance"], errors="coerce")
 
         inv_speed = int(((speed < 0) | (speed > 400)).fillna(False).sum())
+        sentinel_throttle_104 = int((throttle == 104).fillna(False).sum())
         inv_throttle = int(((throttle < 0) | (throttle > 100)).fillna(False).sum())
         inv_brake = int((~brake.dropna().isin([0, 1])).sum())
         inv_gear = int(((gear < 0) | (gear > 8)).fillna(False).sum())
@@ -172,6 +173,7 @@ def validate_race_data(
             "drivers_with_telemetry": sorted(str(d) for d in tel_df["driver_code"].dropna().unique()),
             "invalid_speed_count": inv_speed,
             "invalid_throttle_count": inv_throttle,
+            "sentinel_throttle_104_count": sentinel_throttle_104,
             "invalid_brake_count": inv_brake,
             "invalid_gear_count": inv_gear,
             "invalid_rpm_count": inv_rpm,

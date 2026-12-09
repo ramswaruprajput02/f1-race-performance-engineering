@@ -34,7 +34,14 @@ def _render_sidebar() -> None:
             for _, r in races_df.iterrows()
         }
         race_ids = list(race_options.keys())
+        # Default to primary 2024 Bahrain Grand Prix Race case study when available
         default_idx = 0
+        for idx, rid in enumerate(race_ids):
+            label = race_options[rid].lower()
+            if "2024" in label and "bahrain" in label and "race" in label:
+                default_idx = idx
+                break
+
         chosen_race_id = st.sidebar.selectbox(
             "Select Race Session",
             options=race_ids,
@@ -66,7 +73,7 @@ def _render_sidebar() -> None:
         imp_gp = st.text_input("Grand Prix", value="Saudi Arabia")
         imp_sess = st.selectbox("Session", ["R", "Q", "S", "FP1", "FP2", "FP3"], index=0)
         imp_drivers_raw = st.text_input("Telemetry Drivers (comma-separated)", value="VER, LEC")
-        if st.button("Fetch & Import Session", use_container_width=True):
+        if st.button("Fetch & Import Session", width="stretch"):
             drv_list = [d.strip().upper() for d in imp_drivers_raw.split(",") if d.strip()]
             with st.spinner(f"Fetching {imp_season} {imp_gp} ({imp_sess})..."):
                 try:

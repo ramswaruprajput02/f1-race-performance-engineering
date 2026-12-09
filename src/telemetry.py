@@ -56,6 +56,12 @@ def get_telemetry_engineering_notes() -> list[str]:
             "quantify on-track behavior but do NOT prove a mechanical or setup cause without "
             "dedicated sensor confirmation (brake temps, aero load, ride height, etc.)."
         ),
+        (
+            "Corner exit speed is evaluated over a bounded post-apex traction window "
+            "(default 1.8 s after apex, truncated before any subsequent braking event or next apex). "
+            "Because corner geometry varies across circuits, a fixed time window is a heuristic "
+            "rather than a universal corner-exit boundary."
+        ),
     ]
 
 
@@ -131,13 +137,17 @@ def detect_corner_events(
     kin_df: pd.DataFrame,
     min_prominence_kmh: float = 20.0,
     min_peak_distance_samples: int = 8,
+    exit_window_sec: float = 1.8,
 ) -> pd.DataFrame:
-    """Detect distinct corner apexes and measure entry, apex, and exit speeds.
+    """Detect distinct corner apexes and measure entry, apex, and bounded exit speeds.
 
     Methodology:
         1. Identify local minima in ``speed_smooth_kmh`` with prominence >= 20 km/h.
         2. Entry speed: maximum speed in the braking approach window (up to 4.0 s before apex).
-        3. Exit speed: maximum speed reached in the traction exit window (up to 4.0 s after apex).
+        3. Exit speed: maximum speed in a bounded post-apex traction window
+           (up to ``exit_window_sec`` = 1.8 s after apex), truncated strictly before
+           any subsequent braking initiation (``brake > 0`` after ``t_apex + 0.5 s``)
+           or the next corner apex approach so exit speed never bleeds into the next corner.
         4. Peak deceleration: minimum ``longitudinal_g`` during the braking approach.
     """
     columns = [
@@ -146,6 +156,7 @@ def detect_corner_events(
         "entry_speed_kmh",
         "apex_speed_kmh",
         "exit_speed_kmh",
+        "exit_window_sec",
         "speed_drop_kmh",
         "peak_braking_g",
         "apex_gear",
@@ -159,6 +170,7 @@ def detect_corner_events(
     t_sec = pd.to_numeric(kin_df["elapsed_sec"], errors="coerce").to_numpy(dtype=float)
     long_g = pd.to_numeric(kin_df["longitudinal_g"], errors="coerce").to_numpy(dtype=float)
     gears = pd.to_numeric(kin_df["gear"], errors="coerce").to_numpy(dtype=float)
+    brk = pd.to_numeric(kin_df["brake"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
 
     apex_indices, _ = find_peaks(
         -spd,
@@ -172,7 +184,16 @@ def detect_corner_events(
     for seq, idx in enumerate(apex_indices, start=1):
         t_apex = t_sec[idx]
         entry_mask = (t_sec >= t_apex - 4.0) & (t_sec <= t_apex)
-        exit_mask = (t_sec >= t_apex) & (t_sec <= t_apex + 4.0)
+
+        # Bound exit window before next braking onset or next apex approach
+        next_apex_bound = (
+            float(t_sec[apex_indices[seq]] - 0.8) if seq < len(apex_indices) else float(t_apex + exit_window_sec)
+        )
+        post_brake_times = t_sec[(t_sec > t_apex + 0.5) & (brk > 0)]
+        next_brake_bound = float(post_brake_times[0]) if len(post_brake_times) > 0 else float(t_apex + exit_window_sec)
+        t_exit_end = max(t_apex, min(t_apex + exit_window_sec, next_apex_bound, next_brake_bound))
+
+        exit_mask = (t_sec >= t_apex) & (t_sec <= t_exit_end)
 
         entry_spd = float(np.nanmax(raw_spd[entry_mask])) if entry_mask.any() else float(raw_spd[idx])
         apex_spd = float(raw_spd[idx])
@@ -187,6 +208,7 @@ def detect_corner_events(
                 "entry_speed_kmh": round(entry_spd, 1),
                 "apex_speed_kmh": round(apex_spd, 1),
                 "exit_speed_kmh": round(exit_spd, 1),
+                "exit_window_sec": round(float(t_exit_end - t_apex), 2),
                 "speed_drop_kmh": round(entry_spd - apex_spd, 1),
                 "peak_braking_g": round(peak_decel_g, 3),
                 "apex_gear": apex_gear,
@@ -202,7 +224,13 @@ def summarize_lap_telemetry(kin_df: pd.DataFrame) -> dict[str, Any]:
         return {}
 
     spd = pd.to_numeric(kin_df["speed"], errors="coerce").dropna()
-    thr = pd.to_numeric(kin_df["throttle"], errors="coerce").dropna()
+    thr_raw = pd.to_numeric(kin_df["throttle"], errors="coerce")
+    # Exclude NULL and FIA out-of-range sentinel readings (>100 or <0) so
+    # unavailable telemetry is never counted as full throttle or zero throttle.
+    thr_valid_mask = thr_raw.notna() & (thr_raw >= 0.0) & (thr_raw <= 100.0)
+    thr = thr_raw[thr_valid_mask]
+    unavailable_thr_samples = int((thr_raw.isna() | ((thr_raw < 0.0) | (thr_raw > 100.0))).sum())
+
     brk = pd.to_numeric(kin_df["brake"], errors="coerce").dropna()
     rpm = pd.to_numeric(kin_df["rpm"], errors="coerce").dropna()
     gear = pd.to_numeric(kin_df["gear"], errors="coerce").dropna()
@@ -211,11 +239,10 @@ def summarize_lap_telemetry(kin_df: pd.DataFrame) -> dict[str, Any]:
     gear_changes = int((gear.diff().fillna(0) != 0).sum()) if len(gear) > 1 else 0
     corners_df = detect_corner_events(kin_df)
 
-    # Full throttle >= 98%, coasting = throttle < 5% and brake == 0
-    coasting_mask = (
-        (pd.to_numeric(kin_df["throttle"], errors="coerce") < 5)
-        & (pd.to_numeric(kin_df["brake"], errors="coerce") == 0)
-    )
+    # Full throttle >= 98% (valid readings only); coasting = valid throttle < 5% and brake == 0
+    brk_raw = pd.to_numeric(kin_df["brake"], errors="coerce")
+    coasting_mask = thr_valid_mask & (thr_raw < 5.0) & (brk_raw == 0)
+    coasting_denom = int((thr_valid_mask & brk_raw.notna()).sum())
 
     return {
         "samples": int(len(kin_df)),
@@ -225,7 +252,8 @@ def summarize_lap_telemetry(kin_df: pd.DataFrame) -> dict[str, Any]:
         "min_speed_kmh": round(float(spd.min()), 1) if not spd.empty else None,
         "full_throttle_pct": round(100.0 * float((thr >= 98).mean()), 2) if not thr.empty else None,
         "braking_pct": round(100.0 * float((brk > 0).mean()), 2) if not brk.empty else None,
-        "coasting_pct": round(100.0 * float(coasting_mask.mean()), 2),
+        "coasting_pct": round(100.0 * float(coasting_mask.sum()) / coasting_denom, 2) if coasting_denom > 0 else None,
+        "unavailable_throttle_samples": unavailable_thr_samples,
         "max_rpm": round(float(rpm.max()), 0) if not rpm.empty else None,
         "mean_rpm": round(float(rpm.mean()), 0) if not rpm.empty else None,
         "gear_changes": gear_changes,
@@ -278,8 +306,12 @@ def compare_driver_telemetry_lap(
 
     spd_a = np.interp(grid, a_dist, kin_a["speed"].to_numpy(dtype=float))
     spd_b = np.interp(grid, b_dist, kin_b["speed"].to_numpy(dtype=float))
-    thr_a = np.interp(grid, a_dist, kin_a["throttle"].to_numpy(dtype=float))
-    thr_b = np.interp(grid, b_dist, kin_b["throttle"].to_numpy(dtype=float))
+    thr_a_raw = pd.to_numeric(kin_a["throttle"], errors="coerce")
+    thr_b_raw = pd.to_numeric(kin_b["throttle"], errors="coerce")
+    thr_a_clean = thr_a_raw.where((thr_a_raw >= 0) & (thr_a_raw <= 100)).ffill().bfill().fillna(0.0).to_numpy(dtype=float)
+    thr_b_clean = thr_b_raw.where((thr_b_raw >= 0) & (thr_b_raw <= 100)).ffill().bfill().fillna(0.0).to_numpy(dtype=float)
+    thr_a = np.interp(grid, a_dist, thr_a_clean)
+    thr_b = np.interp(grid, b_dist, thr_b_clean)
     brk_a = np.interp(grid, a_dist, kin_a["brake"].fillna(0).to_numpy(dtype=float))
     brk_b = np.interp(grid, b_dist, kin_b["brake"].fillna(0).to_numpy(dtype=float))
 

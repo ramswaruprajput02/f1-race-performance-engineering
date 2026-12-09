@@ -22,7 +22,7 @@ from typing import Any, Iterable
 import numpy as np
 import pandas as pd
 
-from src.analysis import prepare_analysis_laps
+from src.analysis import compute_compound_degradation, prepare_analysis_laps
 from src.database import DEFAULT_DB_PATH, load_race_tables
 
 LOGGER = logging.getLogger(__name__)
@@ -345,11 +345,16 @@ def extract_simulation_baseline(
     pit_stops_df: pd.DataFrame,
     driver_code: str,
     fuel_effect_sec_per_lap: float = 0.055,
+    session_type: str = "Race",
 ) -> dict[str, Any]:
     """Extract empirical race baseline parameters for a driver from historical SQLite data.
 
-    Returns zero-fuel fresh-tyre base pace, observed net pit loss, Lap 1 start
-    penalty, observed compound degradation defaults, and historical total time.
+    Uses the full session race distance (``prep['lap_number'].max()``) rather than
+    an individual retired driver's last completed lap, and falls back to teammate or
+    field clean pace whenever a driver retired early with no clean representative laps.
+    For Race/Sprint sessions, empirical compound degradation rates are derived via
+    fixed-effects OLS when >= 10 clean laps exist; unused compounds or Practice
+    sessions explicitly fall back to reference defaults recorded in ``deg_sources``.
     """
     drv = str(driver_code).strip().upper()
     prep = laps_df if "is_clean_pace" in laps_df.columns else prepare_analysis_laps(
@@ -359,32 +364,110 @@ def extract_simulation_baseline(
     if drv_laps.empty:
         raise ValueError(f"No laps found for driver {drv}.")
 
-    total_laps = int(drv_laps["lap_number"].max())
-    clean = drv_laps[drv_laps["is_clean_pace"]].dropna(
-        subset=["fuel_corrected_lap_time", "compound", "tyre_life"]
-    )
+    race_total_laps = int(prep["lap_number"].max()) if prep["lap_number"].notna().any() else int(drv_laps["lap_number"].max())
+    driver_completed_laps = int(drv_laps["lap_number"].max()) if drv_laps["lap_number"].notna().any() else 0
 
-    # Estimate zero-fuel fresh-SOFT equivalent pace from driver's clean stints
+    is_race_session = str(session_type).strip().lower() in {"race", "sprint", "r", "s"}
     deg_rates = dict(DEFAULT_COMPOUND_DEG_SEC_PER_LAP)
     comp_offsets = dict(DEFAULT_COMPOUND_OFFSETS_SEC)
+    default_tag = "fallback_reference_default" if is_race_session else "non_race_session_fallback"
+    deg_sources = {c: default_tag for c in ("SOFT", "MEDIUM", "HARD")}
 
-    if not clean.empty:
-        # Back-project each clean lap to tyre_life = 1 using default or fitted deg rate
-        fresh_estimates = []
-        for _, r in clean.iterrows():
+    if is_race_session:
+        comp_df = compute_compound_degradation(prep, min_clean_laps=10)
+        if not comp_df.empty:
+            for _, row in comp_df.iterrows():
+                comp = str(row["compound"]).upper()
+                if comp not in deg_sources:
+                    continue
+                slope = row.get("pooled_fc_deg_sec_per_lap")
+                clean_cnt = int(row.get("clean_laps") or 0)
+                if row.get("status") == "OBSERVED" and clean_cnt >= 10 and pd.notna(slope) and float(slope) > 0.005:
+                    deg_rates[comp] = round(float(np.clip(float(slope), 0.01, 0.25)), 4)
+                    deg_sources[comp] = f"empirical_race_regression (n={clean_cnt} clean laps)"
+            # Note: compound pace offsets (SOFT=0.0, MEDIUM=+0.45, HARD=+0.85) remain
+            # explicit reference assumptions (editable by user), because comparing
+            # Stint 1 vs Stint 2 means across race stints confounds track evolution and traffic.
+
+    def _estimate_base_from_clean(clean_subset: pd.DataFrame) -> float | None:
+        if clean_subset.empty:
+            return None
+        estimates = []
+        for _, r in clean_subset.iterrows():
             c = str(r["compound"]).upper()
             d_rate = deg_rates.get(c, 0.095)
             offset = comp_offsets.get(c, 0.45)
-            est_soft_fresh = float(r["fuel_corrected_lap_time"]) - d_rate * (float(r["tyre_life"]) - 1.0) - offset
-            fresh_estimates.append(est_soft_fresh)
-        base_zero_fuel_soft_pace = float(np.median(fresh_estimates))
-    else:
-        base_zero_fuel_soft_pace = float(drv_laps["lap_time"].dropna().median()) - fuel_effect_sec_per_lap * (total_laps / 2.0)
+            estimates.append(
+                float(r["fuel_corrected_lap_time"]) - d_rate * (float(r["tyre_life"]) - 1.0) - offset
+            )
+        return float(np.median(estimates)) if estimates else None
 
-    # Observed Lap 1 start overhead relative to clean Lap 2 pace
+    clean = drv_laps[drv_laps["is_clean_pace"]].dropna(
+        subset=["fuel_corrected_lap_time", "compound", "tyre_life"]
+    )
+    baseline_source = "driver_clean_laps"
+    baseline_warning: str | None = None
+
+    base_zero_fuel_soft_pace = _estimate_base_from_clean(clean)
+    if base_zero_fuel_soft_pace is None:
+        # Fallback 1: teammate clean laps (avoids using Lap-1 crash/out-laps as race pace)
+        team_vals = drv_laps["team_name"].dropna().unique() if "team_name" in drv_laps.columns else []
+        team_clean = pd.DataFrame()
+        if len(team_vals) > 0:
+            team_clean = prep[
+                (prep["team_name"] == team_vals[0])
+                & (prep["driver_code"] != drv)
+                & prep["is_clean_pace"]
+            ].dropna(subset=["fuel_corrected_lap_time", "compound", "tyre_life"])
+
+        base_zero_fuel_soft_pace = _estimate_base_from_clean(team_clean)
+        if base_zero_fuel_soft_pace is not None:
+            baseline_source = "teammate_clean_pace_fallback"
+            baseline_warning = (
+                f"{drv} has 0 clean representative laps (completed {driver_completed_laps}/{race_total_laps} laps). "
+                f"Using teammate ({team_vals[0]}) clean-lap baseline instead of DNF/out-lap times."
+            )
+        else:
+            # Fallback 2: field clean laps
+            field_clean = prep[prep["is_clean_pace"]].dropna(
+                subset=["fuel_corrected_lap_time", "compound", "tyre_life"]
+            )
+            base_zero_fuel_soft_pace = _estimate_base_from_clean(field_clean)
+            if base_zero_fuel_soft_pace is not None:
+                baseline_source = "field_clean_pace_fallback"
+                baseline_warning = (
+                    f"{drv} has 0 clean representative laps (completed {driver_completed_laps}/{race_total_laps} laps). "
+                    "Using field median clean-lap baseline instead of DNF/out-lap times."
+                )
+            else:
+                # Fallback 3: field valid median when entire session lacks clean laps
+                valid_all = prep["lap_time"].dropna()
+                med_all = float(valid_all.median()) if not valid_all.empty else 95.0
+                base_zero_fuel_soft_pace = med_all - fuel_effect_sec_per_lap * (race_total_laps / 2.0)
+                baseline_source = "session_median_fallback"
+                baseline_warning = (
+                    f"No clean representative laps found in session for {drv} or field; "
+                    "using session median lap fallback."
+                )
+    elif len(clean) < 4:
+        baseline_warning = (
+            f"{drv} has only {len(clean)} clean representative laps "
+            f"(completed {driver_completed_laps}/{race_total_laps} laps); baseline estimate has higher uncertainty."
+        )
+
+    # Observed Lap 1 start overhead vs clean Lap 2 (or clean Stint 1 median if Lap 2 was SC)
     lap1 = drv_laps[drv_laps["lap_number"] == 1]["lap_time"].dropna()
-    lap2 = drv_laps[drv_laps["lap_number"] == 2]["lap_time"].dropna()
-    start_penalty = float(max(0.0, lap1.iloc[0] - lap2.iloc[0])) if (not lap1.empty and not lap2.empty) else 1.5
+    lap2_clean = drv_laps[(drv_laps["lap_number"] == 2) & drv_laps["is_clean_pace"]]["lap_time"].dropna()
+    if not lap1.empty and not lap2_clean.empty:
+        start_penalty = float(np.clip(lap1.iloc[0] - lap2_clean.iloc[0], 0.0, 10.0))
+    else:
+        # Try clean Lap 1->2 delta across the field, else default 1.5s
+        field_l1 = prep[prep["lap_number"] == 1]["lap_time"].dropna()
+        field_l2 = prep[(prep["lap_number"] == 2) & prep["is_clean_pace"]]["lap_time"].dropna()
+        if not field_l1.empty and not field_l2.empty:
+            start_penalty = float(np.clip(field_l1.median() - field_l2.median(), 0.0, 10.0))
+        else:
+            start_penalty = 1.5
 
     # Observed net pit loss for this driver (fallback to field median or 24.5s)
     drv_pits = compute_pit_stop_analysis(prep, pit_stops_df, drivers=[drv])
@@ -401,13 +484,19 @@ def extract_simulation_baseline(
 
     return {
         "driver_code": drv,
-        "total_laps": total_laps,
+        "total_laps": race_total_laps,
+        "driver_completed_laps": driver_completed_laps,
+        "clean_laps_count": int(len(clean)),
+        "baseline_source": baseline_source,
+        "baseline_warning": baseline_warning,
         "base_zero_fuel_soft_pace_sec": round(base_zero_fuel_soft_pace, 3),
         "fuel_effect_sec_per_lap": float(fuel_effect_sec_per_lap),
         "start_lap_penalty_sec": round(start_penalty, 3),
         "default_pit_loss_sec": round(default_pit_loss, 3),
         "compound_offsets_sec": comp_offsets,
         "compound_deg_rates_sec_per_lap": deg_rates,
+        "deg_sources": deg_sources,
+        "is_race_session": is_race_session,
         "historical_total_race_time_sec": hist_row.get("total_race_time_sec"),
         "historical_strategy": hist_row.get("compound_sequence"),
         "historical_pit_laps": hist_row.get("pit_laps"),
@@ -523,8 +612,13 @@ def sweep_one_stop_window(
     min_stint_laps: int = 8,
 ) -> pd.DataFrame:
     """Evaluate all feasible 1-stop pit laps and return predicted total race times."""
+    eff_min = min(min_stint_laps, max(1, total_laps // 3))
+    if total_laps < 3:
+        return pd.DataFrame(
+            columns=["pit_lap_1", "stint_lengths", "compound_sequence", "simulated_total_time_sec", "is_simulated"]
+        )
     rows = []
-    for p1 in range(min_stint_laps, total_laps - min_stint_laps + 1):
+    for p1 in range(eff_min, total_laps - eff_min + 1):
         sim = simulate_race_strategy(
             total_laps=total_laps,
             stint_compounds=list(compounds),
@@ -565,9 +659,14 @@ def sweep_two_stop_windows(
     step: int = 2,
 ) -> pd.DataFrame:
     """Evaluate feasible 2-stop (pit_lap_1, pit_lap_2) combinations."""
+    eff_min = min(min_stint_laps, max(1, total_laps // 4))
+    if total_laps < 5 or 2 * eff_min >= total_laps:
+        return pd.DataFrame(
+            columns=["pit_lap_1", "pit_lap_2", "stint_lengths", "compound_sequence", "simulated_total_time_sec", "is_simulated"]
+        )
     rows = []
-    for p1 in range(min_stint_laps, total_laps - 2 * min_stint_laps + 1, step):
-        for p2 in range(p1 + min_stint_laps, total_laps - min_stint_laps + 1, step):
+    for p1 in range(eff_min, total_laps - 2 * eff_min + 1, step):
+        for p2 in range(p1 + eff_min, total_laps - eff_min + 1, step):
             sim = simulate_race_strategy(
                 total_laps=total_laps,
                 stint_compounds=list(compounds),

@@ -13,6 +13,8 @@ from dashboard.utils import (
     style_plotly_figure,
 )
 from src.analysis import (
+    compute_centered_compound_laps,
+    compute_compound_curve_points,
     compute_compound_degradation,
     compute_stint_degradation,
     get_tyre_degradation_engineering_notes,
@@ -88,58 +90,45 @@ def render() -> None:
         xaxis_title="Tyre Age (Laps)",
         yaxis_title=f"{'Fuel-Corrected ' if use_fc else ''}Lap Time (s)",
     )
-    st.plotly_chart(style_plotly_figure(fig_stint, height=460), use_container_width=True)
+    st.plotly_chart(style_plotly_figure(fig_stint, height=460), width="stretch")
 
-    # Plot 2: Pooled compound comparison across all drivers (within-stint centered)
+    # Plot 2: Pooled compound comparison across all drivers (fixed-effects aligned)
     col_comp_chart, col_comp_tbl = st.columns([1.2, 1.0])
     with col_comp_chart:
-        clean_all = prep[prep["is_clean_pace"]].dropna(
-            subset=["compound", "stint", "tyre_life", "fuel_corrected_lap_time"]
-        ).copy()
-        clean_all = clean_all.sort_values(["driver_code", "stint", "tyre_life"])
-        if not clean_all.empty:
-            base_map = (
-                clean_all.groupby(["driver_code", "stint"])["fuel_corrected_lap_time"]
-                .apply(lambda s: s.iloc[:2].mean())
-                .to_dict()
-            )
-            clean_all["stint_pace_delta"] = [
-                r["fuel_corrected_lap_time"] - base_map[(r["driver_code"], r["stint"])]
-                for _, r in clean_all.iterrows()
-            ]
-
+        aligned = compute_compound_curve_points(prep, comp_deg)
         fig_comp = go.Figure()
-        for comp in clean_all["compound"].dropna().unique():
-            sub_c = clean_all[clean_all["compound"] == comp]
-            med_by_age = sub_c.groupby("tyre_life", as_index=False)["stint_pace_delta"].median()
-            color = COMPOUND_COLORS.get(str(comp), "#94A3B8")
-            fig_comp.add_trace(
-                go.Scatter(
-                    x=med_by_age["tyre_life"],
-                    y=med_by_age["stint_pace_delta"],
-                    mode="lines+markers",
-                    name=f"{comp} (Field Median)",
-                    line=dict(color=color, width=2.8),
-                    marker=dict(size=6),
+        if not aligned.empty:
+            for comp in aligned["compound"].dropna().unique():
+                sub_c = aligned[aligned["compound"] == comp]
+                med_by_age = sub_c.groupby("tyre_life", as_index=False)["stint_pace_delta"].median()
+                color = COMPOUND_COLORS.get(str(comp), "#94A3B8")
+                fig_comp.add_trace(
+                    go.Scatter(
+                        x=med_by_age["tyre_life"],
+                        y=med_by_age["stint_pace_delta"],
+                        mode="lines+markers",
+                        name=f"{comp} (Field Median)",
+                        line=dict(color=color, width=2.8),
+                        marker=dict(size=6),
+                    )
                 )
-            )
 
         fig_comp.update_layout(
-            title="Full-Field Compound Degradation Curve (Within-Stint Centered, Fuel-Corrected)",
+            title="Full-Field Compound Degradation (Fixed-Effects Aligned, Fuel-Corrected)",
             xaxis_title="Tyre Age (Laps)",
-            yaxis_title="Pace Loss vs. Fresh-Stint Baseline (s)",
+            yaxis_title="Pace Loss vs. Fresh-Tyre Anchor (s)",
         )
-        st.plotly_chart(style_plotly_figure(fig_comp, height=380), use_container_width=True)
+        st.plotly_chart(style_plotly_figure(fig_comp, height=380), width="stretch")
 
     with col_comp_tbl:
         st.subheader("Compound Summary Table")
-        st.dataframe(comp_deg, use_container_width=True, hide_index=True)
+        st.dataframe(comp_deg, width="stretch", hide_index=True)
 
     st.subheader(f"Stint-Level Linear Regression Table ({drv_a} & {drv_b})")
-    st.dataframe(stint_deg, use_container_width=True, hide_index=True)
+    st.dataframe(stint_deg, width="stretch", hide_index=True)
 
     with st.expander("Engineering Notes: Why Lap-Time Deterioration ≠ Physical Tyre Wear", expanded=True):
-        for note in get_tyre_degradation_engineering_notes():
+        for note in get_tyre_degradation_engineering_notes(fuel_effect_sec_per_lap=ctx["fuel_effect"]):
             st.markdown(f"- {note}")
 
 
