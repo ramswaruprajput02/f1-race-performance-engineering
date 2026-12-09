@@ -1,0 +1,37 @@
+# Python environments & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# FastF1 cache & large raw downloads
+data/cache/
+*.ff1pkl
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Local SQLite database (reproducible via src/fetch_data.py)
+database/*.db
+database/*.db-journal
+database/*.sqlite
+
+# Streamlit & Jupyter
+.streamlit/secrets.toml
+.ipynb_checkpoints/
+
+# Testing & OS
+.pytest_cache/
+.coverage
+htmlcov/
+.DS_Store
+Thumbs.db
+
+# Credentials & environment variables
+.env
+*.pem
+*.key
