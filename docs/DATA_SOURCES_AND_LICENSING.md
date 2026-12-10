@@ -27,7 +27,7 @@ The MIT License applies **only** to original software and documentation authored
 
 | Asset Group | Included in Git? | Governing License / Terms | Notes |
 | :--- | :---: | :--- | :--- |
-| `src/`, `dashboard/`, `tests/`, `.github/`, `notebooks/F1_Analysis.ipynb`, `docs/architecture.png`, `docs/demo/*.png`, Markdown docs | **Yes** | **MIT License** | 100% original project code, architecture, docs, and clearly labelled **synthetic demonstration** screenshots (`2099 Synthetic Demonstration GP`, zero F1 data). `F1_Analysis.ipynb` verified empty of output cells. |
+| `src/`, `dashboard/`, `tests/`, `.github/`, `notebooks/F1_Analysis.ipynb`, `docs/architecture.png`, Markdown docs | **Yes** | **MIT License** | 100% original project code, primary architecture diagram, and docs (synthetic fixtures are confined to automated `tests/`). `F1_Analysis.ipynb` verified empty of output cells. |
 | `database/*.db`, `data/raw/*`, `data/processed/*`, `data/cache/*` | **No** (`.gitignore`) | Excluded from Git | Raw historical F1 timing/telemetry datasets and caches stay local only and are fetched at runtime by each user. |
 | `docs/screenshots/*.png`, `reports/figures/*.png`, `reports/F1_Technical_Report.pdf` | **No** (`.gitignore` & excluded from public history) | Preserved locally only | Excluded cleanly to avoid redistributing third-party historical F1/OpenF1 data-derived visuals and PDFs publicly. Users can generate their own charts and PDFs locally via `python -m src.report_generator` after fetching data. |
 

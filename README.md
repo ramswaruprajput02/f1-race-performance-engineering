@@ -1,76 +1,11 @@
 # Formula 1 Race Performance & Tyre Degradation Analysis
 
 [![F1 Engineering CI](https://github.com/ramswaruprajput02/f1-race-performance-engineering/actions/workflows/tests.yml/badge.svg)](https://github.com/ramswaruprajput02/f1-race-performance-engineering/actions/workflows/tests.yml)
-![Release](https://img.shields.io/badge/release-v1.0.0-E10600)
+![Release](https://img.shields.io/badge/release-v1.0.1-E10600)
 ![Python](https://img.shields.io/badge/python-3.11%2B%20(CI%203.12%2F3.13)-3776AB)
 ![Code License: MIT](https://img.shields.io/badge/Code%20License-MIT-green)
 
-An end-to-end Python, SQLite, and Streamlit **motorsport performance engineering platform** analyzing **real historical Formula 1 race sessions** across lap-time pace, model-based fuel-corrected tyre degradation, 4 Hz car telemetry kinematics, pit-stop execution, and deterministic 1-stop vs. 2-stop race strategy.
-
-![Synthetic Demonstration Dashboard Preview](docs/demo/01_demo_lap_time.png)
-*Genuine Streamlit application UI running on a clearly labelled **synthetic demonstration dataset** (`2099 Synthetic Demonstration Grand Prix`, Drivers `ALF` vs. `BET` — synthetic numbers for UI demonstration only, not historical F1 results).*
-
----
-
-## Key Engineering Findings (Verified Case Studies)
-
-### 2024 Bahrain Grand Prix — Race (`VER` vs. `LEC`)
-- **Clean Race Pace Advantage:** Across `52 / 57` representative clean laps each, **VER averaged `95.654 s`** vs. **LEC `96.368 s`** (`+0.714 s/lap` VER advantage; fastest lap `92.608 s` L39 `SOFT` vs. `94.090 s` L36 `HARD`).
-- **Sector Breakdown (`LEC − VER`):** Technical cornering in **Sector 2 drove `+0.404 s/lap`** of the mean gap (`S2 best delta: +0.734 s`), compared with `S1 +0.199 s/lap` and `S3 +0.111 s/lap`.
-- **Fuel-Load Normalization & Tyre Degradation (Model-Based Estimates):** Using an assumed linear fuel sensitivity of `0.055 s/lap` (~`3.1 s` across 57 laps) and within-stint fixed-effects OLS (`N - K - 1` df) yields statistical pace-decay estimates of **`+0.1211 s/lap` on SOFT** (`293` clean laps, $R^2=0.5413$) vs. **`+0.0940 s/lap` on HARD** (`730` clean laps, $R^2=0.6473$); `LEC` Stint 2 `HARD` shifts from `+0.0065 s/lap` raw ($R^2=0.034$) to `+0.0615 s/lap` fuel-corrected ($R^2=0.762$). Physical rubber wear is not independently measured or validated.
-- **4 Hz Telemetry Trade-Off:** Over `52` clean telemetry laps, LEC reached higher peak speed (`325.0` vs. `324.0 km/h`, mean straight `308.77` vs. `301.17 km/h`), whereas VER sustained higher mean lap speed (`201.74` vs. `200.41 km/h`), higher corner apex speed (`113.85` vs. `111.81 km/h`), and lower braking share (`19.63%` vs. `21.32%`).
-- **Pit Strategy & Deterministic Simulation:** Actual net pit losses are estimated around `49.70 s` (`VER`, 2-stop `SOFT → HARD → SOFT`, L17/L37, `5505.22 s`) vs. `48.62 s` (`LEC`, 2-stop `SOFT → HARD → HARD`, L11/L34, `5544.82 s`). Under stated model assumptions, calibrated simulation reproduces `VER`'s race time within `5.11 s` (`5500.10 s`), estimating optimal 2-stop (`5492.84 s` at L20, L37) outperforms optimal 1-stop (`5503.24 s` at L29) by `10.40 s`.
-
-### Cross-Circuit & Edge-Case Sessions Validated Locally
-- **2025 Saudi Arabian GP — Race (`Jeddah`):** Lower abrasive fixed-effects degradation (**`+0.0465 s/lap` MEDIUM**, **`+0.0232 s/lap` HARD**) than Sakhir; full-distance 3-tier fallback cleanly simulates Lap-1/Lap-2 retirements (`GAS`, `TSU`) without crash-lap bias.
-- **2025 Saudi Arabian GP — Practice 1 (`Jeddah`):** Detects and maps `713` FIA `104` unavailable throttle readings to `SQL NULL` (`0` invalid samples left in DB, raw CSV preserved separately) and attributes Lap-1 pit-out events without Lap-2 shift.
-
----
-
-## Core Engineering Methods & Equations
-
-- **Fuel-Load Normalization:** $t_{\text{fc}}(L) = t_{\text{raw}}(L) - k_{\text{fuel}} \cdot (N_{\text{total}} - L)$ ($k_{\text{fuel}} = 0.055\text{ s/lap}$).
-- **Within-Stint Fixed-Effects OLS:** $x_{\text{within}} = \text{tyre\_life}_{i,s} - \overline{\text{tyre\_life}}_s$, $y_{\text{within}} = t_{\text{fc},i,s} - \overline{t_{\text{fc}}}_s$ with $\text{df} = N - K - 1$ to eliminate inter-team car speed and Safety Car restart offset bias.
-- **4 Hz Longitudinal Kinematics:** Uniform `4 Hz` resampling of velocity (`m/s`), Savitzky-Golay smoothing to suppress $\pm 1\text{ km/h}$ quantization spikes, $a_x = dv/dt$ differentiation, and a bounded `1.8 s` post-apex corner-exit window truncated before subsequent braking.
-- **Full Mathematical Derivations, Database Schema & Report Generation:** See **[docs/ENGINEERING_METHODOLOGY.md](docs/ENGINEERING_METHODOLOGY.md)**; users can generate the 7-page, 17-section PDF report (`reports/F1_Technical_Report.pdf`) and publication plots locally via `python -m src.report_generator` after ingesting race data (excluded from Git to respect third-party F1 data terms).
-
----
-
-## Quick Start (Windows PowerShell)
-
-```powershell
-# 1. Clone and activate a virtual environment (Python 3.11+ supported)
-git clone https://github.com/ramswaruprajput02/f1-race-performance-engineering.git
-cd f1-race-performance-engineering
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-
-# 2. Download, store in SQLite, and validate the 2024 Bahrain GP Race
-python -m src.validate_data --season 2024 --gp Bahrain --session R --drivers VER LEC
-
-# 3. Launch the 7-page interactive Streamlit dashboard
-python -m streamlit run dashboard/app.py
-```
-
-<details>
-<summary>Additional CLI commands (Saudi 2025 ingestion, module CLIs, & PDF report regeneration)</summary>
-
-```powershell
-# Import additional sessions (2025 Saudi Arabian GP Race & Practice 1)
-python -m src.fetch_data --season 2025 --gp "Saudi Arabian" --session R --drivers VER LEC
-python -m src.fetch_data --season 2025 --gp "Saudi Arabian" --session FP1 --drivers VER LEC
-
-# Run individual engineering CLI modules
-python -m src.analysis --race-id 1 --drivers VER LEC
-python -m src.telemetry --race-id 1 --driver-a VER --driver-b LEC
-python -m src.strategy --race-id 1 --drivers VER LEC
-
-# Regenerate the 17-section Technical PDF Report & figures
-python -m src.report_generator --race-id 1 --driver-a VER --driver-b LEC
-```
-
-</details>
+An end-to-end Python, SQLite, and Streamlit **motorsport performance engineering platform** analyzing **real historical Formula 1 race sessions** (via FastF1 and OpenF1) across lap-time pace, model-based fuel-corrected tyre degradation, 4 Hz car telemetry kinematics, pit-stop execution, and deterministic 1-stop vs. 2-stop race strategy.
 
 ---
 
@@ -78,7 +13,7 @@ python -m src.report_generator --race-id 1 --driver-a VER --driver-b LEC
 
 ![System Architecture](docs/architecture.png)
 
-Raw source exports (`data/raw/`), local SQLite storage (`database/f1_race_data.db`), and API caches (`data/cache/`) are excluded from Git via [.gitignore](.gitignore) and recreated cleanly at runtime without modifying unmodified raw exports or fabricating missing values (`SQL NULL` preserved strictly).
+Raw source exports (`data/raw/`), local SQLite storage (`database/f1_race_data.db`), and API caches (`data/cache/`) are excluded from Git via [.gitignore](.gitignore) and recreated locally at runtime without modifying raw exports or fabricating missing values (`SQL NULL` preserved strictly).
 
 | Module / Component | Engineering Responsibility |
 | :--- | :--- |
@@ -93,22 +28,78 @@ Raw source exports (`data/raw/`), local SQLite storage (`database/f1_race_data.d
 
 ---
 
-## Dashboard Demonstration Gallery (Synthetic Dataset)
+## Historical Case Studies & Key Engineering Findings
 
-All visuals below are genuine captures of the interactive Streamlit UI running on the synthetic `2099 Synthetic Demonstration Grand Prix` (`ALF` vs. `BET`). Historical F1 data-derived screenshots and PDFs remain excluded from the public repository and can be generated locally at runtime.
+All analytical results below were computed locally from real historical FIA/Formula 1 session data stored in SQLite via FastF1/OpenF1:
+
+### 1. 2024 Bahrain Grand Prix — Race (`Sakhir` | `VER` vs. `LEC`)
+- **Clean Race Pace Advantage:** Across `52 / 57` representative clean laps each, **VER averaged `95.654 s`** vs. **LEC `96.368 s`** (`+0.714 s/lap` VER advantage; fastest lap `92.608 s` L39 `SOFT` vs. `94.090 s` L36 `HARD`).
+- **Sector Breakdown (`LEC − VER`):** Technical cornering in **Sector 2 drove `+0.404 s/lap`** of the mean gap (`S2 best delta: +0.734 s`), compared with `S1 +0.199 s/lap` and `S3 +0.111 s/lap`.
+- **Fuel-Load Normalization & Tyre Degradation (Model-Based Estimates):** Using an assumed linear fuel sensitivity of `0.055 s/lap` (~`3.1 s` across 57 laps) and within-stint fixed-effects OLS (`N - K - 1` df) yields statistical pace-decay estimates of **`+0.1211 s/lap` on SOFT** (`293` clean laps, $R^2=0.5413$) vs. **`+0.0940 s/lap` on HARD** (`730` clean laps, $R^2=0.6473$); `LEC` Stint 2 `HARD` shifts from `+0.0065 s/lap` raw ($R^2=0.034$) to `+0.0615 s/lap` fuel-corrected ($R^2=0.762$). Physical rubber wear is not independently measured or validated.
+- **4 Hz Telemetry Trade-Off:** Over `52` clean telemetry laps, LEC reached higher peak speed (`325.0` vs. `324.0 km/h`, mean straight `308.77` vs. `301.17 km/h`), whereas VER sustained higher mean lap speed (`201.74` vs. `200.41 km/h`), higher corner apex speed (`113.85` vs. `111.81 km/h`), and lower braking share (`19.63%` vs. `21.32%`).
+- **Pit Strategy & Deterministic Simulation:** Actual net pit losses are estimated around `49.70 s` (`VER`, 2-stop `SOFT → HARD → SOFT`, L17/L37, `5505.22 s`) vs. `48.62 s` (`LEC`, 2-stop `SOFT → HARD → HARD`, L11/L34, `5544.82 s`). Under stated model assumptions, calibrated simulation reproduces `VER`'s race time within `5.11 s` (`5500.10 s`), estimating optimal 2-stop (`5492.84 s` at L20, L37) outperforms optimal 1-stop (`5503.24 s` at L29) by `10.40 s`.
+
+### 2. 2025 Saudi Arabian Grand Prix — Race (`Jeddah`)
+- **Low-Degradation High-Speed Street Profile:** Fixed-effects compound pace-decay estimates measure lower than Sakhir (**`+0.0465 s/lap` MEDIUM** across `239` clean laps, **`+0.0232 s/lap` HARD** across `568` clean laps).
+- **Early-Retirement Strategy Resilience:** Full-distance 3-tier teammate/field pace fallback handles Lap-1/Lap-2 DNFs (`GAS`, `TSU`) cleanly without crash-lap bias (`PASS_WITH_MISSING_VALUES`).
+
+### 3. 2025 Saudi Arabian Grand Prix — Practice 1 (`Jeddah`)
+- **Telemetry Sentinel Isolation & Pit-Out Attribution:** Detects and converts `713` FIA `104` unavailable throttle readings to `SQL NULL` (`0` invalid samples in DB, original `104` preserved in local `data/raw/`), excludes missing readings from full-throttle percentages, and attributes Lap-1 pit-out events accurately without misassignment to Lap 2.
+
+---
+
+## Core Engineering Methods & Equations
+
+- **Fuel-Load Normalization:** $t_{\text{fc}}(L) = t_{\text{raw}}(L) - k_{\text{fuel}} \cdot (N_{\text{total}} - L)$ ($k_{\text{fuel}} = 0.055\text{ s/lap}$).
+- **Within-Stint Fixed-Effects OLS:** $x_{\text{within}} = \text{tyre\_life}_{i,s} - \overline{\text{tyre\_life}}_s$, $y_{\text{within}} = t_{\text{fc},i,s} - \overline{t_{\text{fc}}}_s$ with $\text{df} = N - K - 1$ to eliminate inter-team car speed and Safety Car restart offset bias.
+- **4 Hz Longitudinal Kinematics:** Uniform `4 Hz` resampling of velocity (`m/s`), Savitzky-Golay smoothing to suppress $\pm 1\text{ km/h}$ quantization spikes, $a_x = dv/dt$ differentiation, and a bounded `1.8 s` post-apex corner-exit window truncated before subsequent braking.
+- **Full Mathematical Derivations & Database Schema:** See **[docs/ENGINEERING_METHODOLOGY.md](docs/ENGINEERING_METHODOLOGY.md)**.
+
+---
+
+## Quick Start & Generating the Real-World Dashboard Locally
+
+Pre-rendered historical F1 dashboard screenshots, plots, and PDFs are intentionally excluded from this public repository to respect third-party Formula 1 data redistribution terms. Run the commands below in **Windows PowerShell** to fetch real historical sessions via FastF1/OpenF1, explore the 7-page interactive dashboard, and compile the 17-section PDF report locally:
+
+```powershell
+# 1. Clone and activate a virtual environment (Python 3.11+ supported)
+git clone https://github.com/ramswaruprajput02/f1-race-performance-engineering.git
+cd f1-race-performance-engineering
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+
+# 2. Download, store in SQLite, and validate the 2024 Bahrain GP Race
+python -m src.validate_data --season 2024 --gp Bahrain --session R --drivers VER LEC
+
+# 3. Launch the 7-page interactive Streamlit dashboard on real historical data
+python -m streamlit run dashboard/app.py
+```
 
 <details>
-<summary>View synthetic demonstration captures across Tyre Degradation, Telemetry, and Strategy Simulator</summary>
+<summary>Additional sessions, CLI modules, & 17-section PDF technical report generation</summary>
 
-| Tyre Degradation (Synthetic) | Telemetry & Kinematics (Synthetic) | Strategy Simulator (Synthetic) |
-| :---: | :---: | :---: |
-| ![Synthetic Tyre Degradation](docs/demo/02_demo_tyre_deg.png) | ![Synthetic Telemetry](docs/demo/03_demo_telemetry.png) | ![Synthetic Strategy Simulator](docs/demo/04_demo_simulator.png) |
+```powershell
+# Import the 2025 Saudi Arabian GP case studies (Race & Practice 1)
+python -m src.fetch_data --season 2025 --gp "Saudi Arabian" --session R --drivers VER LEC
+python -m src.fetch_data --season 2025 --gp "Saudi Arabian" --session FP1 --drivers VER LEC
+
+# Run individual engineering CLI modules
+python -m src.analysis --race-id 1 --drivers VER LEC
+python -m src.telemetry --race-id 1 --driver-a VER --driver-b LEC
+python -m src.strategy --race-id 1 --drivers VER LEC
+
+# Generate the local 7-page, 17-section Technical PDF Report & figures (reports/F1_Technical_Report.pdf)
+python -m src.report_generator --race-id 1 --driver-a VER --driver-b LEC
+```
 
 </details>
 
 ---
 
 ## Automated Testing & CI Verification
+
+Synthetic fixtures are used strictly within automated unit/CI tests (and optional isolated demonstrations), never as historical Formula 1 race results.
 
 ```powershell
 # Full local verification (requires locally ingested SQLite DB & raw data)
@@ -119,7 +110,7 @@ python -m pytest tests/ -v -m "not local_data" --cov=src --cov-report=term-missi
 ```
 
 - **Local Verification:** **`61 passed, 0 failed`** (`85%` statement coverage across `src/`).
-- **GitHub Actions CI ([.github/workflows/tests.yml](.github/workflows/tests.yml)):** **`37` CI tests** configured across all 4 matrix jobs (**`ubuntu-latest`** & **`windows-latest`**, Python **`3.12`** & **`3.13`**) without private databases or excluded local PDFs.
+- **GitHub Actions CI ([.github/workflows/tests.yml](.github/workflows/tests.yml)):** **`37` CI tests passing** across all 4 matrix jobs (**`ubuntu-latest`** & **`windows-latest`**, Python **`3.12`** & **`3.13`**) without private databases or excluded local PDFs.
 
 ---
 
