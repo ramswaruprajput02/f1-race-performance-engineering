@@ -4,12 +4,11 @@
 ![Release](https://img.shields.io/badge/release-v1.0.0-E10600)
 ![Python](https://img.shields.io/badge/python-3.11%2B%20(CI%203.12%2F3.13)-3776AB)
 ![Code License: MIT](https://img.shields.io/badge/Code%20License-MIT-green)
-![Data Attribution: OpenF1 CC BY--NC--SA 4.0](https://img.shields.io/badge/Data%20Attribution-OpenF1%20CC%20BY--NC--SA%204.0-orange)
 
-An end-to-end Python, SQLite, and Streamlit **motorsport performance engineering platform** analyzing **real historical Formula 1 race sessions** across lap-time pace, fuel-corrected tyre degradation, 4 Hz car telemetry kinematics, pit-stop execution, and deterministic 1-stop vs. 2-stop race strategy.
+An end-to-end Python, SQLite, and Streamlit **motorsport performance engineering platform** analyzing **real historical Formula 1 race sessions** across lap-time pace, model-based fuel-corrected tyre degradation, 4 Hz car telemetry kinematics, pit-stop execution, and deterministic 1-stop vs. 2-stop race strategy.
 
-![Lap-Time Analysis Dashboard Preview](docs/screenshots/02_lap_time_analysis.png)
-*Live Streamlit dashboard comparing Max Verstappen (`VER`) and Charles Leclerc (`LEC`) across clean representative laps at the 2024 Bahrain Grand Prix.*
+![Synthetic Demonstration Dashboard Preview](docs/demo/01_demo_lap_time.png)
+*Genuine Streamlit application UI running on a clearly labelled **synthetic demonstration dataset** (`2099 Synthetic Demonstration Grand Prix`, Drivers `ALF` vs. `BET` — synthetic numbers for UI demonstration only, not historical F1 results).*
 
 ---
 
@@ -18,10 +17,9 @@ An end-to-end Python, SQLite, and Streamlit **motorsport performance engineering
 ### 2024 Bahrain Grand Prix — Race (`VER` vs. `LEC`)
 - **Clean Race Pace Advantage:** Across `52 / 57` representative clean laps each, **VER averaged `95.654 s`** vs. **LEC `96.368 s`** (`+0.714 s/lap` VER advantage; fastest lap `92.608 s` L39 `SOFT` vs. `94.090 s` L36 `HARD`).
 - **Sector Breakdown (`LEC − VER`):** Technical cornering in **Sector 2 drove `+0.404 s/lap`** of the mean gap (`S2 best delta: +0.734 s`), compared with `S1 +0.199 s/lap` and `S3 +0.111 s/lap`.
-- **Fuel-Load Normalization (`0.055 s/lap`):** Removing ~`3.1 s` of fuel burn across 57 laps revealed true underlying degradation—LEC's Stint 2 `HARD` slope shifted from flat raw pace (`+0.0065 s/lap`, $R^2=0.034$) to **`+0.0615 s/lap`** ($R^2=0.762$).
-- **Fixed-Effects Compound Degradation (Full Field):** Demeaning within stints (`N - K - 1` df) yields **`+0.1211 s/lap` on SOFT** (`293` clean laps, $R^2=0.5413$) vs. **`+0.0940 s/lap` on HARD** (`730` clean laps, $R^2=0.6473$); `MEDIUM` was unused.
+- **Fuel-Load Normalization & Tyre Degradation (Model-Based Estimates):** Using an assumed linear fuel sensitivity of `0.055 s/lap` (~`3.1 s` across 57 laps) and within-stint fixed-effects OLS (`N - K - 1` df) yields statistical pace-decay estimates of **`+0.1211 s/lap` on SOFT** (`293` clean laps, $R^2=0.5413$) vs. **`+0.0940 s/lap` on HARD** (`730` clean laps, $R^2=0.6473$); `LEC` Stint 2 `HARD` shifts from `+0.0065 s/lap` raw ($R^2=0.034$) to `+0.0615 s/lap` fuel-corrected ($R^2=0.762$). Physical rubber wear is not independently measured or validated.
 - **4 Hz Telemetry Trade-Off:** Over `52` clean telemetry laps, LEC reached higher peak speed (`325.0` vs. `324.0 km/h`, mean straight `308.77` vs. `301.17 km/h`), whereas VER sustained higher mean lap speed (`201.74` vs. `200.41 km/h`), higher corner apex speed (`113.85` vs. `111.81 km/h`), and lower braking share (`19.63%` vs. `21.32%`).
-- **Pit Strategy & Simulation:** Actual net pit losses measured `49.70 s` (`VER`, 2-stop `SOFT → HARD → SOFT`, L17/L37, `5505.22 s`) vs. `48.62 s` (`LEC`, 2-stop `SOFT → HARD → HARD`, L11/L34, `5544.82 s`). Calibrated deterministic simulation reproduces `VER`'s actual time within `5.11 s` (`5500.10 s`) and confirms **optimal 2-stop (`5492.84 s` at L20, L37) beats optimal 1-stop (`5503.24 s` at L29) by `10.40 s`**.
+- **Pit Strategy & Deterministic Simulation:** Actual net pit losses are estimated around `49.70 s` (`VER`, 2-stop `SOFT → HARD → SOFT`, L17/L37, `5505.22 s`) vs. `48.62 s` (`LEC`, 2-stop `SOFT → HARD → HARD`, L11/L34, `5544.82 s`). Under stated model assumptions, calibrated simulation reproduces `VER`'s race time within `5.11 s` (`5500.10 s`), estimating optimal 2-stop (`5492.84 s` at L20, L37) outperforms optimal 1-stop (`5503.24 s` at L29) by `10.40 s`.
 
 ### Cross-Circuit & Edge-Case Sessions Validated Locally
 - **2025 Saudi Arabian GP — Race (`Jeddah`):** Lower abrasive fixed-effects degradation (**`+0.0465 s/lap` MEDIUM**, **`+0.0232 s/lap` HARD**) than Sakhir; full-distance 3-tier fallback cleanly simulates Lap-1/Lap-2 retirements (`GAS`, `TSU`) without crash-lap bias.
@@ -34,7 +32,7 @@ An end-to-end Python, SQLite, and Streamlit **motorsport performance engineering
 - **Fuel-Load Normalization:** $t_{\text{fc}}(L) = t_{\text{raw}}(L) - k_{\text{fuel}} \cdot (N_{\text{total}} - L)$ ($k_{\text{fuel}} = 0.055\text{ s/lap}$).
 - **Within-Stint Fixed-Effects OLS:** $x_{\text{within}} = \text{tyre\_life}_{i,s} - \overline{\text{tyre\_life}}_s$, $y_{\text{within}} = t_{\text{fc},i,s} - \overline{t_{\text{fc}}}_s$ with $\text{df} = N - K - 1$ to eliminate inter-team car speed and Safety Car restart offset bias.
 - **4 Hz Longitudinal Kinematics:** Uniform `4 Hz` resampling of velocity (`m/s`), Savitzky-Golay smoothing to suppress $\pm 1\text{ km/h}$ quantization spikes, $a_x = dv/dt$ differentiation, and a bounded `1.8 s` post-apex corner-exit window truncated before subsequent braking.
-- **Full Mathematical Derivations & Database Schema:** See **[docs/ENGINEERING_METHODOLOGY.md](docs/ENGINEERING_METHODOLOGY.md)** and **[reports/F1_Technical_Report.pdf](reports/F1_Technical_Report.pdf)** (7-page, 17-section PDF).
+- **Full Mathematical Derivations, Database Schema & Report Generation:** See **[docs/ENGINEERING_METHODOLOGY.md](docs/ENGINEERING_METHODOLOGY.md)**; users can generate the 7-page, 17-section PDF report (`reports/F1_Technical_Report.pdf`) and publication plots locally via `python -m src.report_generator` after ingesting race data (excluded from Git to respect third-party F1 data terms).
 
 ---
 
@@ -95,22 +93,16 @@ Raw source exports (`data/raw/`), local SQLite storage (`database/f1_race_data.d
 
 ---
 
-## Dashboard Gallery & Engineering Plots
+## Dashboard Demonstration Gallery (Synthetic Dataset)
+
+All visuals below are genuine captures of the interactive Streamlit UI running on the synthetic `2099 Synthetic Demonstration Grand Prix` (`ALF` vs. `BET`). Historical F1 data-derived screenshots and PDFs remain excluded from the public repository and can be generated locally at runtime.
 
 <details>
-<summary>View remaining 6 live Streamlit pages and generated engineering report figures</summary>
+<summary>View synthetic demonstration captures across Tyre Degradation, Telemetry, and Strategy Simulator</summary>
 
-| Race Overview | Tyre Degradation | Telemetry & Kinematics |
+| Tyre Degradation (Synthetic) | Telemetry & Kinematics (Synthetic) | Strategy Simulator (Synthetic) |
 | :---: | :---: | :---: |
-| ![Race Overview](docs/screenshots/01_race_overview.png) | ![Tyre Degradation](docs/screenshots/03_tyre_degradation.png) | ![Telemetry](docs/screenshots/04_telemetry_analysis.png) |
-
-| Pit-Stop Strategy | Strategy Simulator | Engineering Report Page |
-| :---: | :---: | :---: |
-| ![Pit-Stop Strategy](docs/screenshots/05_pit_stop_strategy.png) | ![Strategy Simulator](docs/screenshots/06_strategy_simulator.png) | ![Engineering Report](docs/screenshots/07_engineering_report.png) |
-
-| Lap-Time Progression & Gap | Fixed-Effects Compound Curves | Fastest-Lap 6-Channel Telemetry | 1-Stop vs. 2-Stop Sweep |
-| :---: | :---: | :---: | :---: |
-| ![Lap Progression](reports/figures/fig1_lap_time_progression.png) | ![FE Compound Deg](reports/figures/fig3_tyre_degradation.png) | ![Telemetry Trace](reports/figures/fig4_telemetry_trace.png) | ![Strategy Sweep](reports/figures/fig6_strategy_simulation.png) |
+| ![Synthetic Tyre Degradation](docs/demo/02_demo_tyre_deg.png) | ![Synthetic Telemetry](docs/demo/03_demo_telemetry.png) | ![Synthetic Strategy Simulator](docs/demo/04_demo_simulator.png) |
 
 </details>
 
@@ -127,7 +119,7 @@ python -m pytest tests/ -v -m "not local_data" --cov=src --cov-report=term-missi
 ```
 
 - **Local Verification:** **`61 passed, 0 failed`** (`85%` statement coverage across `src/`).
-- **GitHub Actions CI ([.github/workflows/tests.yml](.github/workflows/tests.yml)):** **`38` CI tests passing** across all 4 matrix jobs (**`ubuntu-latest`** & **`windows-latest`**, Python **`3.12`** & **`3.13`**).
+- **GitHub Actions CI ([.github/workflows/tests.yml](.github/workflows/tests.yml)):** **`37` CI tests** configured across all 4 matrix jobs (**`ubuntu-latest`** & **`windows-latest`**, Python **`3.12`** & **`3.13`**) without private databases or excluded local PDFs.
 
 ---
 
@@ -149,5 +141,5 @@ python -m pytest tests/ -v -m "not local_data" --cov=src --cov-report=term-missi
 ## License, Data Attribution & Acknowledgments
 
 - **Source Code License:** Original code (`src/`, `dashboard/`, `tests/`, `notebooks/`, documentation) is licensed under the **[MIT License](LICENSE)** (Copyright © 2026 Ramswarup Rajput).
-- **Third-Party Data & Attribution:** Historical timing and telemetry are accessed at runtime via **FastF1** (`MIT`) and **OpenF1** (**`CC BY-NC-SA 4.0`**, non-commercial, attribution, share-alike). See **[docs/DATA_SOURCES_AND_LICENSING.md](docs/DATA_SOURCES_AND_LICENSING.md)** for full licensing boundaries, non-commercial scope of derived charts/PDFs, and **Formula One Licensing B.V.** / FIA non-affiliation disclaimers.
+- **Third-Party Data & Attribution:** Historical timing and telemetry are accessed at runtime by the end user via **FastF1** (`MIT`) and **OpenF1** (**`CC BY-NC-SA 4.0`**). Raw datasets and historical data-derived screenshots/PDFs are intentionally excluded from the public repository; see **[docs/DATA_SOURCES_AND_LICENSING.md](docs/DATA_SOURCES_AND_LICENSING.md)** for full **Formula One Licensing B.V.** / FIA non-affiliation disclaimers.
 - **AI-Assisted Development Acknowledgment:** **Google Antigravity** was used extensively for implementation, debugging, automated test authoring, and documentation assistance. AI-assisted development does **not** constitute independent motorsport engineering validation; all calculations, regressions, and data invariants are verified deterministically via the open-source codebase and test suite.

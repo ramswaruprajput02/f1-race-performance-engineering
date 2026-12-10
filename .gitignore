@@ -36,5 +36,10 @@ Thumbs.db
 *.pem
 *.key
 
+# Local reports, historical data-derived figures, & screenshots (generated locally)
+docs/screenshots/*.png
+reports/figures/*.png
+reports/*.pdf
+
 # Release archives
 *.zip

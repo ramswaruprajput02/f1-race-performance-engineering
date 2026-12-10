@@ -43,6 +43,7 @@ def test_report_generation_produces_valid_pdf_and_figures(tmp_path: Path):
         assert fpath.stat().st_size > 10_000
 
 
+@pytest.mark.local_data
 def test_default_technical_report_and_figures_exist():
     """Verify reports/F1_Technical_Report.pdf and reports/figures/* exist."""
     assert DEFAULT_REPORT_PATH.is_file()
