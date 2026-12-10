@@ -38,7 +38,11 @@ def test_readme_documentation_and_image_links():
     for required_term in ("FastF1", "OpenF1", "streamlit run dashboard/app.py", "pytest", "SQLite"):
         assert required_term in text, f"README missing expected term: {required_term}"
 
-    img_paths = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text)
+    img_paths = [
+        p
+        for p in re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text)
+        if not p.startswith(("http://", "https://"))
+    ]
     assert len(img_paths) >= 4
     for rel in img_paths:
         assert (PROJECT_ROOT / rel).is_file(), f"README references missing figure: {rel}"
